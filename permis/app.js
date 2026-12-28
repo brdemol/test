@@ -8,12 +8,12 @@ const ecrire = (k, v) => { try { localStorage.setItem('permis.' + k, JSON.string
 /* ---------- Accueil ---------- */
 const joli = s => s.replace('Rue Émile Heuchon', "Rue É. Heuchon (pont l'Incluse)");
 const PARCOURS = [
-  { v: 'hasard', n: '?', t: 'Circuit surprise', s: "Un des 8 circuits, tiré au sort comme à l'examen" },
-  ...CIRCUITS.map((c, i) => ({ v: String(i + 1), n: i + 1, t: 'Circuit ' + (i + 1), s: c.map(e => joli(e.join(' / '))).join(', puis ') })),
-  { v: 'libre', n: '∞', t: 'Balade libre', s: 'Au hasard des rues, pendant la durée choisie' },
+  ...CIRCUITS.map((c, i) => ({ v: String(i + 1), t: String(i + 1), nom: 'Circuit ' + (i + 1), s: c.map(e => joli(e.join(' / '))).join(', puis ') + '.' })),
+  { v: 'hasard', t: 'Au hasard', nom: 'Circuit au hasard', s: "Un des 8 circuits, tiré au sort comme à l'examen." },
+  { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
 ];
 const reg = { parcours: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, camera: false, ...lire('reglages', {}) };
-$('parcours').innerHTML = PARCOURS.map(p => `<label><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}"><b>${p.n}</b><span>${p.t}<small>${p.s}</small></span></label>`).join('');
+$('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
 for (const k of ['rayon', 'duree', 'pieges']) $(k).value = reg[k];
 for (const k of ['alerteVitesse', 'camera']) $(k).checked = reg[k];
@@ -21,7 +21,7 @@ const majReglages = () => {
   reg.parcours = document.querySelector('[name=parcours]:checked').value;
   for (const k of ['rayon', 'duree', 'pieges']) reg[k] = $(k).value;
   for (const k of ['alerteVitesse', 'camera']) reg[k] = $(k).checked;
-  $('libre').hidden = reg.parcours !== 'libre'; ecrire('reglages', reg);
+  $('libre').hidden = reg.parcours !== 'libre'; $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
 };
 $('accueil').addEventListener('change', majReglages); majReglages();
 const montrer = id => { for (const m of ['accueil', 'conduite', 'bilan']) $(m).hidden = m !== id; scrollTo(0, 0); };
@@ -63,14 +63,13 @@ $('testVoix').onclick = () => { parler('À la prochaine, tournez à droite.', tr
 
 /* ---------- Flèches ---------- */
 const FL = {
-  D: '<path d="M78 190V104q0-26 26-26h22v32l58-50-58-50v32h-26q-58 0-58 58v90z"/>',
-  G: '<path transform="matrix(-1 0 0 1 200 0)" d="M78 190V104q0-26 26-26h22v32l58-50-58-50v32h-26q-58 0-58 58v90z"/>',
-  T: '<path d="M82 190V84H50l50-74 50 74h-32v106z"/>',
-  R: '<path fill-rule="evenodd" d="M100 22a66 66 0 1 0 .1 0zM100 50a38 38 0 1 1-.1 0zM86 150h28v44H86z"/>',
-  U: '<path d="M46 190V80q0-56 54-56t54 56v34h30l-44 56-44-56h30V80q0-28-26-28T74 80v110z"/>',
-  X: '<path fill-rule="evenodd" d="M100 10a90 90 0 1 0 .1 0zM40 84h120v32H40z"/>',
+  D: '<path d="M62 180V104q0-34 34-34h60M122 30l42 40-42 40"/>',
+  G: '<path d="M138 180V104q0-34-34-34H44M78 30L36 70l42 40"/>',
+  T: '<path d="M100 182V34M56 74l44-44 44 44"/>',
+  U: '<path d="M54 180V86q0-46 44-46t44 46v68M106 122l36 36 36-36"/>',
+  X: '<circle cx="100" cy="100" r="80"/><path d="M58 100h84"/>',
 };
-const rond = n => FL.R + `<text x="100" y="105" font-size="48" font-weight="800" text-anchor="middle">${n}</text>`;
+const rond = n => `<circle cx="100" cy="88" r="66"/><path d="M100 154v32"/><text x="100" y="110" font-size="62" font-weight="800" text-anchor="middle">${n}</text>`;
 
 /* ---------- Trajet ---------- */
 let S = null;
@@ -209,16 +208,16 @@ function finir() {
   if (!S.simu && st.distance > 200) { const H = lire('trajets', []); H.unshift({ titre: `${titre}, ${km} km`, detail: `${new Date().toLocaleDateString('fr-BE', { day: 'numeric', month: 'long' })}, ${min} min, pièges évités ${st.evites}/${st.evites + st.tombes}, ${L.length} point${L.length > 1 ? 's' : ''} à revoir` }); ecrire('trajets', H.slice(0, 30)); hist(); }
 }
 function dessiner(T, L, E) {
-  const c = $('carte'), k = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight, x = c.getContext('2d'); c.width = W * k; c.height = H * k; x.scale(k, k); if (!T.length) return;
+  const c = $('plan'), k = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight, x = c.getContext('2d'); c.width = W * k; c.height = H * k; x.scale(k, k); if (!T.length) return;
   const xs = T.map(p => p[0]), ys = T.map(p => p[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2;
   const e = Math.min((W - 40) / Math.max(400, Math.max(...xs) - Math.min(...xs)), (H - 40) / Math.max(300, Math.max(...ys) - Math.min(...ys))), X = p => W / 2 + (p[0] - mx) * e, Y = p => H / 2 - (p[1] - my) * e;
   const st = getComputedStyle(document.documentElement), sombre = matchMedia('(prefers-color-scheme: dark)').matches;
   const ligne = P => { P.forEach((p, i) => i ? x.lineTo(X(p), Y(p)) : x.moveTo(X(p), Y(p))); };
-  x.lineJoin = x.lineCap = 'round'; x.strokeStyle = sombre ? '#3a4d67' : '#fff'; x.lineWidth = Math.max(1.5, 7 * e); x.beginPath();
+  x.lineJoin = x.lineCap = 'round'; x.strokeStyle = sombre ? '#4a4a50' : '#d5d5dc'; x.lineWidth = Math.max(1.5, 7 * e); x.beginPath();
   for (const t of G.t) if (t.genre === 0 && X(t.p[0]) > -200 && X(t.p[0]) < W + 200 && Y(t.p[0]) > -200 && Y(t.p[0]) < H + 200) ligne(t.p); x.stroke();
-  x.strokeStyle = sombre ? '#6aa8ff' : '#0b4ea2'; x.lineWidth = 4; x.beginPath(); ligne(T); x.stroke();
+  x.strokeStyle = sombre ? '#ff7a55' : '#ee4c25'; x.lineWidth = 4; x.beginPath(); ligne(T); x.stroke();
   const pt = (p, f, r) => { x.beginPath(); x.arc(X(p), Y(p), r, 0, 7); x.fillStyle = f; x.fill(); x.lineWidth = 2; x.strokeStyle = '#fff'; x.stroke(); };
-  E.forEach(p => pt([p.x, p.y], sombre ? '#6aa8ff' : '#0b4ea2', 6)); L.forEach(f => f.xy && pt(f.xy, '#d3121b', 7));
+  E.forEach(p => pt([p.x, p.y], sombre ? '#ff7a55' : '#ee4c25', 6)); L.forEach(f => f.xy && pt(f.xy, sombre ? '#fff' : '#17171a', 7));
 }
 $('demarrer').onclick = () => demarrer(false); $('essai').onclick = () => demarrer(true);
 $('repeter').onclick = () => parler(dernier || "Continuez tout droit.", true);
