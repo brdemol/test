@@ -30,6 +30,27 @@ const hist = () => { const H = lire('trajets', []); $('historique').hidden = !H.
 hist();
 if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) $('installer').hidden = true;
 
+/* ---------- TomTom ---------- */
+const mois = () => new Date().toISOString().slice(0, 7);
+const compteur = { lire: () => { const c = lire('tomtom', {}); return c.m === mois() ? c.n : 0; }, plus() { ecrire('tomtom', { m: mois(), n: this.lire() + 1 }); } };
+const cle = () => { const c = lire('cle', ''); return typeof c === 'string' ? c : ''; };
+$('cleTomtom').value = cle();
+$('cleTomtom').addEventListener('change', () => { ecrire('cle', $('cleTomtom').value.trim()); $('etatCle').textContent = ''; });
+$('verifCle').onclick = async () => {
+  const k = $('cleTomtom').value.trim(), e = $('etatCle'); ecrire('cle', k); if (!k) { e.textContent = "Colle d'abord ta clé."; return; }
+  e.textContent = 'Vérification…'; $('verifCle').disabled = true;
+  try {
+    // quelques rues de Braine-le-Comte dont la carte ne connaît pas la limite, plus des rues connues pour comparer
+    const [cx, cy] = RESEAU.centre, T = new LimitesTomTom(G, k, { compteur }), prends = f => G.t.map((t, i) => [t, i]).filter(([t]) => !t.genre && !t.rond && t.coeur[0] && t.len > 90 && Math.hypot(t.p[0][0] - cx, t.p[0][1] - cy) < 1800 && f(t)).filter((_, i, a) => i % Math.ceil(a.length / 6) === 0).map(([, i]) => 2 * i);
+    const souffler = () => new Promise(r => setTimeout(r, 250)); // TomTom limite à 5 demandes par seconde
+    let lues = 0, n = 0, pareil = 0, m = 0;
+    for (const d of prends(t => !t.vmax)) { await souffler(); const v = (await T.interroger([d])).get(d); n++; if (v) lues++; }
+    for (const d of prends(t => t.vmax)) { await souffler(); const v = (await T.interroger([d])).get(d); if (v) { m++; if (v === G.e(d).vmax) pareil++; } }
+    e.textContent = `Clé valide. TomTom connaît la limite de ${lues} rues testées sur ${n} que la carte ignorait` + (m ? `, et donne la même valeur que la carte pour ${pareil} rues sur ${m}.` : '.');
+  } catch (x) { e.textContent = x.code === 401 || x.code === 403 ? "Clé refusée par TomTom. Vérifie que tu l'as copiée en entier." : x.code === 429 ? 'Trop de demandes à la suite, réessaie dans une minute.' : 'TomTom ne répond pas' + (x.code ? ` (erreur ${x.code})` : ', vérifie ta connexion') + '.'; }
+  $('verifCle').disabled = false;
+};
+
 /* ---------- Voix ---------- */
 const synth = window.speechSynthesis; let voix = null, dernier = '';
 const choisirVoix = () => { const V = synth ? synth.getVoices().filter(v => /^fr/i.test(v.lang)) : []; voix = V.find(v => /BE/.test(v.lang)) || V.find(v => /FR/.test(v.lang) && v.localService) || V[0] || null; };
@@ -59,6 +80,7 @@ async function demarrer(simu) {
   const libre = reg.parcours === 'libre', c = libre ? 0 : reg.parcours === 'hasard' ? 1 + Math.floor(Math.random() * 8) : +reg.parcours;
   S = { simu, c, hasard: reg.parcours === 'hasard', faits: [], t0: null, derniereVit: 0, exces: null, couleurs: [], limCam: null, votes: [], positions: 0, feuxVus: 0 };
   S.ex = new Examinateur(G, { circuit: c, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
+  if (cle()) S.tomtom = new LimitesTomTom(G, cle(), { compteur, etat: x => { if (S) S.etatTT = x; } });
   montrer('conduite'); $('conduite').className = ''; dernier = ''; afficher(null, simu ? "Trajet d'essai" : 'Recherche du GPS…', ''); $('cam').hidden = true; majBande(0); $('etapes').textContent = ''; $('chrono').textContent = '';
   parler("Je vous donnerai les directions. Sans indication, continuez tout droit.", true);
   veille();
@@ -77,6 +99,7 @@ function recevoir(p) {
   if (p.precision > 80) { afficher(null, 'Signal GPS trop imprécis', 'Placez le téléphone près du pare-brise.'); return; }
   if (S.positions === 1 || $('phrase').textContent.startsWith('Signal') || $('phrase').textContent.startsWith('Recherche')) afficher(null, 'Avancez tout droit', '');
   const cur = S.ex.position(p); if (!S || S.ex.fini) return;
+  if (cur && S.tomtom && S.ex.nbc >= 2) S.tomtom.suivre(cur.d);
   const v = cur ? cur.vitesse : Math.max(0, p.vitesse || 0); S.v = v; vitesse(v, p); majBande(v);
   const m = Math.floor((p.t - S.t0) / 60000); $('chrono').textContent = m + ' min';
   $('etapes').textContent = S.ex.retour ? (S.c ? "Retour au centre d'examen" : 'Retour au départ') : S.c ? `Point ${S.ex.etape + 1} sur 3` : 'Balade libre';
@@ -102,7 +125,7 @@ function afficher(fl, phrase, info) { $('fleche').innerHTML = fl || ''; $('flech
 function limite() {
   const carte = S.ex.limite, rue = S.ex.rue, k = S.limCam;
   if (k && (k.rue !== rue || S.ex.stats.distance - k.dist > 1200)) S.limCam = null;
-  return S.limCam ? { v: S.limCam.v, source: 'panneau lu par la caméra' } : { v: carte, source: 'carte' };
+  return S.limCam ? { v: S.limCam.v, source: 'un panneau lu par la caméra' } : carte ? { v: carte, source: 'la carte' } : { v: S.tomtom && S.ex.cur ? S.tomtom.limite(S.ex.cur.d) : 0, source: 'TomTom' };
 }
 function vitesse(v, p) {
   const kmh = v * 3.6, l = limite(), trop = l.v && kmh > l.v + 5 && S.ex.cur && S.ex.nbc >= 3 && S.t - (S.ex.depuis || 0) > 3000;
@@ -113,7 +136,7 @@ function vitesse(v, p) {
     if (!S.exces.dit && S.t - S.exces.t >= 3000) { S.exces.dit = true; if (reg.alerteVitesse && S.t - S.derniereVit > 15000) { S.derniereVit = S.t; parler(`Attention, ${l.v}.`); } }
   } else if (S.exces) cloreExces();
 }
-function cloreExces() { const e = S.exces; S.exces = null; if (e && S.t - e.t >= 3000) S.faits.push({ g: 'vitesse', t: `${Math.round(e.max)} km/h pour ${e.lim}`, d: `${e.rue || 'Rue sans nom'}, limite selon ${e.source === 'carte' ? 'la carte' : 'un ' + e.source}`, xy: e.xy }); }
+function cloreExces() { const e = S.exces; S.exces = null; if (e && S.t - e.t >= 3000) S.faits.push({ g: 'vitesse', t: `${Math.round(e.max)} km/h pour ${e.lim}`, d: `${e.rue || 'Rue sans nom'}, limite selon ${e.source}`, xy: e.xy }); }
 function majBande(v) { $('vit').firstElementChild.textContent = Math.round(v * 3.6); const l = S && S.ex.cur ? limite().v : 0; $('lim').firstElementChild.textContent = l || '?'; $('lim').classList.toggle('inconnue', !l); }
 
 /* ---------- Caméra ---------- */
@@ -181,7 +204,7 @@ function finir() {
   $('chiffres').innerHTML = C.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
   $('faits').replaceChildren(...(L.length ? L : [{ t: 'Rien à signaler', d: '' }]).map(f => { const li = document.createElement('li'), s = document.createElement('small'); li.textContent = f.t; s.textContent = f.d; li.append(s); return li; }));
   const ev = P.filter(p => p.genre === 'evite').map(p => p.rue).filter(Boolean);
-  $('note').textContent = (ev.length ? `Pièges évités : ${[...new Set(ev)].join(', ')}. ` : '') + 'Vitesse mesurée par le GPS. Les limites viennent de la carte ou de la caméra et peuvent être fausses.';
+  $('note').textContent = (ev.length ? `Pièges évités : ${[...new Set(ev)].join(', ')}. ` : '') + 'Vitesse mesurée par le GPS. Les limites viennent de la carte' + (S.tomtom ? ', de TomTom' : '') + ' ou de la caméra et peuvent être fausses.' + (S.etatTT === 'cle' ? ' TomTom a refusé ta clé pendant ce trajet.' : S.etatTT === 'quota' ? ' Le quota gratuit TomTom du mois est atteint.' : '');
   montrer('bilan'); dessiner(S.ex.trace, L, P.filter(p => p.genre === 'evite'));
   if (!S.simu && st.distance > 200) { const H = lire('trajets', []); H.unshift({ titre: `${titre}, ${km} km`, detail: `${new Date().toLocaleDateString('fr-BE', { day: 'numeric', month: 'long' })}, ${min} min, pièges évités ${st.evites}/${st.evites + st.tombes}, ${L.length} point${L.length > 1 ? 's' : ''} à revoir` }); ecrire('trajets', H.slice(0, 30)); hist(); }
 }
