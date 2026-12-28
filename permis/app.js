@@ -12,15 +12,15 @@ const PARCOURS = [
   { v: 'hasard', t: 'Au hasard', nom: 'Circuit au hasard', s: "Un des 8 circuits, tiré au sort comme à l'examen." },
   { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
 ];
-const reg = { parcours: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, camera: false, ...lire('reglages', {}) };
+const reg = { parcours: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, micro: false, camera: false, ...lire('reglages', {}) };
 $('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
 for (const k of ['rayon', 'duree', 'pieges']) $(k).value = reg[k];
-for (const k of ['alerteVitesse', 'camera']) $(k).checked = reg[k];
+for (const k of ['alerteVitesse', 'micro', 'camera']) $(k).checked = reg[k];
 const majReglages = () => {
   reg.parcours = document.querySelector('[name=parcours]:checked').value;
   for (const k of ['rayon', 'duree', 'pieges']) reg[k] = $(k).value;
-  for (const k of ['alerteVitesse', 'camera']) reg[k] = $(k).checked;
+  for (const k of ['alerteVitesse', 'micro', 'camera']) reg[k] = $(k).checked;
   $('libre').hidden = reg.parcours !== 'libre'; $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
 };
 $('accueil').addEventListener('change', majReglages); majReglages();
@@ -29,6 +29,18 @@ const erreur = t => { $('erreur').textContent = t; $('erreur').hidden = !t; if (
 const hist = () => { const H = lire('trajets', []); $('historique').hidden = !H.length; $('historique').querySelector('ul').replaceChildren(...H.slice(0, 10).map(h => { const li = el('li'), R = h.id && lire('rapports', []).find(r => r.id === h.id), c = R ? el('button', h.titre) : li; if (R) { c.onclick = () => montrerBilan(R, true); li.append(c); } else li.textContent = h.titre; c.append(el('small', h.detail)); return li; })); };
 hist();
 if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) $('installer').hidden = true;
+
+/* ---------- Voix du conducteur ---------- */
+let voixPrete = false;
+const etatVoix = t => { $('etatVoix').textContent = t; $('etatVoix').hidden = !t; };
+Micro.installe().then(x => { voixPrete = x; if (reg.micro && !x) { reg.micro = false; $('micro').checked = false; ecrire('reglages', reg); } }).catch(() => {});
+$('micro').addEventListener('change', async () => {
+  if (!$('micro').checked || voixPrete) { etatVoix(''); return; }
+  const m = $('micro'); m.disabled = true;
+  try { await Micro.telecharger(p => etatVoix(`Téléchargement : ${Math.round(p * 100)} %. Garde l'app ouverte.`)); voixPrete = true; etatVoix('Prêt. Fonctionne sans connexion.'); }
+  catch { m.checked = false; majReglages(); etatVoix("Le téléchargement n'a pas abouti. Vérifie la connexion et la place libre, puis réessaie."); }
+  m.disabled = false;
+});
 
 /* ---------- TomTom ---------- */
 const mois = () => new Date().toISOString().slice(0, 7);
@@ -107,9 +119,11 @@ $('balayer').onclick = async () => {
 const synth = window.speechSynthesis; let voix = null, dernier = '';
 const choisirVoix = () => { const V = synth ? synth.getVoices().filter(v => /^fr/i.test(v.lang)) : []; voix = V.find(v => /BE/.test(v.lang)) || V.find(v => /FR/.test(v.lang) && v.localService) || V[0] || null; };
 if (synth) { choisirVoix(); synth.addEventListener?.('voiceschanged', choisirVoix); }
+let finParole = 0; // au-delà, on considère que la voix a fini même si le navigateur ne le dit pas
 function parler(t, urgent) {
   if (!synth || !t) return; if (urgent) synth.cancel();
   const u = new SpeechSynthesisUtterance(t); u.lang = voix ? voix.lang : 'fr-FR'; if (voix) u.voice = voix; u.rate = .98; synth.speak(u);
+  finParole = Math.max(urgent ? 0 : finParole, Date.now()) + 1500 + t.length * 90;
 }
 $('testVoix').onclick = () => { parler('À la prochaine, tournez à droite.', true); if (!synth) erreur("La voix n'est pas disponible dans ce navigateur."); };
 
@@ -132,13 +146,15 @@ async function demarrer(simu, flux) {
   S = { simu, c, hasard: reg.parcours === 'hasard', faits: [], t0: null, derniereVit: 0, exces: null, couleurs: [], limCam: null, votes: [], positions: 0, feuxVus: 0 };
   S.obs = new Examen.Observateur(G, f => { if (S) S.faits.push(f); }, { appris: lire('stops', []).filter(q => q.n >= 2).map(q => [q.x, q.y]), apprendre: retenirStop });
   S.ex = new Examinateur(G, { circuit: c, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
+  if (!simu && reg.micro && voixPrete) { const moi = S; S.micro = new Micro.Ecoute({ quand: () => { if (S === moi) refuser(); }, parle: () => !!synth && (synth.speaking || synth.pending) && Date.now() < finParole, etat: e => { if (S === moi) etatMicro(e); } }); S.micro.ouvrir(); }
+  else etatMicro('');
   if (cle()) S.tomtom = new LimitesTomTom(G, cle(), { compteur, connues: limitesTT, etat: x => { if (S) S.etatTT = x; } });
   if (!simu) { // détecteur de mouvement : l'iPhone demande l'autorisation au moment du toucher
     S.frein = new Freinage(f => { if (f.niveau !== 'doux' && S && !S.ex.fini) { const t = f.niveau === 'brusque' ? 'Freinage brusque' : 'Freinage un peu fort'; $('info').textContent = t; setTimeout(() => { if ($('info').textContent === t) $('info').textContent = ''; }, 5000); } });
     const D = window.DeviceMotionEvent; S.ecoute = e => S?.frein?.mouvement(e.acceleration, e.accelerationIncludingGravity, S.temps ? performance.now() + S.temps : 0);
     if (D) (D.requestPermission ? D.requestPermission() : Promise.resolve('granted')).then(x => { if (x === 'granted' && S?.ecoute) addEventListener('devicemotion', S.ecoute); }).catch(() => {});
   }
-  montrer('conduite'); $('conduite').className = ''; dernier = ''; afficher(null, simu ? "Trajet d'essai" : 'Recherche du GPS…', ''); $('cam').hidden = true; majBande(0); $('etapes').textContent = ''; $('chrono').textContent = '';
+  montrer('conduite'); $('interdit').disabled = true; $('conduite').className = ''; dernier = ''; afficher(null, simu ? "Trajet d'essai" : 'Recherche du GPS…', ''); $('cam').hidden = true; majBande(0); $('etapes').textContent = ''; $('chrono').textContent = '';
   parler("Je vous donnerai les directions. Sans indication, continuez tout droit.", true);
   veille();
   if (simu) {
@@ -172,17 +188,26 @@ function evenement(ev) {
   const el = $('conduite');
   if (ev.genre === 'ordre' || ev.genre === 'rappel') {
     if (ev.genre === 'ordre') { dernier = ev.texte; el.classList.remove('danger'); afficher(ev.fleche === 'R' ? rond(ev.n) : FL[ev.fleche], ev.texte, ''); }
-    parler(ev.texte); S.attendVoix = Date.now() + 6000;
-  } else if (ev.genre === 'demi') { dernier = ev.texte; afficher(FL.U, ev.texte, ''); parler(ev.texte); }
+    parler(ev.texte); S.attendVoix = Date.now() + 6000; if (ev.genre === 'ordre') attendreRefus(ev.fleche === 'D' || ev.fleche === 'G'); // après chaque virage demandé, pour ne pas trahir les pièges
+  } else if (ev.genre === 'reponse') { dernier = ev.texte; afficher(null, ev.texte, ''); parler(ev.texte, true); }
+  else if (ev.genre === 'demi') { dernier = ev.texte; afficher(FL.U, ev.texte, ''); parler(ev.texte); }
   else if (ev.genre === 'impasse') { dernier = ev.texte; afficher(null, ev.texte, ''); parler(ev.texte); }
   else if (ev.genre === 'danger') { el.classList.add('danger'); afficher(FL.X, ev.texte, ''); parler(ev.texte, true); setTimeout(() => el.classList.remove('danger'), 9000); }
-  else if (ev.genre === 'resolu') { if (ev.resultat !== 'tombe') { dernier = ''; afficher(null, 'Continuez', ''); } }
+  else if (ev.genre === 'resolu') { attendreRefus(false); if (ev.resultat !== 'tombe') { dernier = ''; afficher(null, 'Continuez', ''); } }
   else if (ev.genre === 'hors') { afficher(null, 'Route inconnue', "L'application couvre Braine-le-Comte et ses environs, à 9 km à la ronde."); parler('Vous êtes en dehors de la zone.'); }
   else if (ev.genre === 'dedans') afficher(null, 'Continuez', '');
   else if (ev.genre === 'feu') franchirFeu(ev);
   else if (ev.genre === 'fin') { parler(ev.texte); setTimeout(finir, 50); }
   if (S && S.sim) S.sim.recevoir(ev);
 }
+// « Je ne peux pas, c'est interdit » : dit au micro ou touché à l'écran
+function refuser() {
+  if (!S || S.ex.fini || S.t == null) return; const vu = !!S.obs.sensLuT && S.t - S.obs.sensLuT < 15000, r = S.ex.justifier(S.t, vu);
+  if (r && !r.juste) S.faits.push({ g: 'refus', t: 'Ordre refusé, rue autorisée selon la carte', d: `${r.rue || 'Rue sans nom'}, à vérifier sur place`, xy: r.xy });
+}
+function etatMicro(e) { $('micEtat').textContent = e === 'ecoute' ? 'Je vous écoute' : e === 'charge' ? 'Le micro se prépare…' : e === 'bloque' ? 'Micro indisponible, utilisez le bouton' : ''; }
+function attendreRefus(oui) { $('interdit').disabled = !oui; clearTimeout(S?.finEcoute); if (oui) S.micro?.ecouter(); else if (S) S.finEcoute = setTimeout(() => S?.micro?.arreter(), 8000); }
+$('interdit').onclick = refuser;
 function afficher(fl, phrase, info) { $('fleche').innerHTML = fl || ''; $('fleche').style.display = fl ? '' : 'none'; $('phrase').textContent = phrase; $('info').textContent = info; }
 
 /* ---------- Vitesse ---------- */
@@ -226,7 +251,7 @@ async function lancerCamera(flux) {
   try { await vid.play(); if (!vision) throw 0; S.camera = true; } catch { if (S === moi) { $('cam').hidden = true; $('info').textContent = 'Caméra indisponible, le trajet continue sans elle.'; } return; }
   const boucle = () => {
     if (S !== moi || S.ex.fini) return; const t0 = performance.now();
-    if (vid.videoWidth && !document.hidden) { const a = analyserImage(vid); voir(a.r, a.L, pt); }
+    if (vid.videoWidth && !document.hidden) { const a = analyserImage(vid); voir(a.r, a.L, pt, a.q); }
     setTimeout(boucle, Math.max(120, 330 - (performance.now() - t0)));
   };
   boucle();
@@ -261,10 +286,10 @@ function controler({ px, L, l, q, r }) {
   m /= n; d /= n;
   if (m < 35) dire('lum', 'non', 'Image trop sombre'); else if (m > 215 || brule / n > .45) dire('lum', 'non', 'Image éblouie, change un peu l\'angle'); else dire('lum', 'ok', 'Bonne luminosité');
   if (d < 12) dire('net', 'non', 'Image floue, nettoie l\'objectif ou le pare-brise'); else dire('net', 'ok', 'Image nette');
-  const T = [...r.feux.map(f => ({ ...f, w: f.t * 2, h: f.t * 2, nom: 'Feu ' + f.classe })), ...r.panneaux.map(p => ({ ...p, nom: p.classe === 'stop' ? 'Stop' : p.classe + ' km/h' }))];
+  const T = [...r.feux.map(f => ({ ...f, w: f.t * 2, h: f.t * 2, nom: 'Feu ' + f.classe })), ...r.panneaux.map(p => ({ ...p, nom: p.classe === 'stop' ? 'Stop' : p.classe === 'sens' ? 'Sens interdit' : p.classe + ' km/h' }))];
   $('reperes').replaceChildren(...T.map(f => { const b = document.createElement('b'), s = document.createElement('span'); b.style.cssText = `left:${(q.x + (f.x - f.w / 2) / L * q.w) * 100}%;top:${(q.y + (f.y - f.h / 2) / l * q.h) * 100}%;width:${f.w / L * q.w * 100}%;height:${f.h / l * q.h * 100}%`; s.textContent = f.nom; b.append(s); return b; }));
   if (T.length) K.vu = { t: Date.now(), nom: T[0].nom };
-  if (K.vu && Date.now() - K.vu.t < 4000) dire('vu', 'ok', 'Reconnu : ' + K.vu.nom); else dire('vu', '', 'Vise un feu, un stop ou un panneau de vitesse pour tester (facultatif)');
+  if (K.vu && Date.now() - K.vu.t < 4000) dire('vu', 'ok', 'Reconnu : ' + K.vu.nom); else dire('vu', '', 'Vise un feu, un stop, un sens interdit ou un panneau de vitesse pour tester (facultatif)');
 }
 {
   const c = $('cadre'); let g = null;
@@ -280,7 +305,7 @@ const quitterCalibrage = garder => { const f = K?.flux; K = null; $('vue').query
 $('calOk').onclick = () => demarrer(false, quitterCalibrage(true));
 $('calSans').onclick = () => { quitterCalibrage(false); demarrer(false); };
 
-function voir(r, W, pt) {
+function voir(r, W, pt, q) {
   const t = Date.now();
   // Feu : le plus grand, le plus proche du centre ; il doit être vu deux fois de suite
   const f = r.feux.map(f => ({ ...f, s: f.t * (1 - Math.abs(f.x / W - .42)) })).sort((a, b) => b.s - a.s)[0];
@@ -289,7 +314,11 @@ function voir(r, W, pt) {
   if (a.c && (a.c === b.c || a.c === d.c)) S.feu = { c: a.c, t };
   pt.style.background = S.feu && t - S.feu.t < 1200 ? COUL[S.feu.c] : '#333';
   // Panneau : même valeur lue au moins deux fois en deux secondes
-  const V = r.panneaux.filter(p => p.classe !== 'stop'); if (V.length < r.panneaux.length) { if (S.stopVu && t - S.stopVu < 2000 && S.ex.cur && S.t) S.obs.stopVu(S.ex.cur, S.t); S.stopVu = t; }
+  const V = r.panneaux.filter(p => p.classe > 0), I = r.panneaux.filter(p => p.classe === 'sens'); if (r.panneaux.some(p => p.classe === 'stop')) { if (S.stopVu && t - S.stopVu < 2000 && S.ex.cur && S.t) S.obs.stopVu(S.ex.cur, S.t); S.stopVu = t; }
+  if (I.length) { // distance d'après la taille (panneau d'environ 65 cm), écart d'après la place dans l'image
+    if (S.sensVu && t - S.sensVu < 2000 && S.ex.cur && S.t) { const f = W / (q.w * (q.o === 'paysage' ? 1.27 : .73)), axe = (.5 - q.x) / q.w * W, L = I.map(p => ({ dist: .65 * f / p.t, cote: .65 * (p.x - axe) / p.t })).sort((a, b) => Math.abs(a.cote) - Math.abs(b.cote))[0]; S.obs.sensVu(S.ex.cur, S.t, L.dist, L.cote); }
+    S.sensVu = t;
+  }
   for (const p of V) S.votes.push({ t, v: +p.classe }); S.votes = S.votes.filter(x => t - x.t < 2000);
   for (const p of V) if (S.votes.filter(x => x.v === +p.classe).length >= 2 && S.ex.cur) S.limCam = { v: +p.classe, rue: S.ex.rue, dist: S.ex.stats.distance };
 }
@@ -306,6 +335,7 @@ async function veille() { try { verrou = await navigator.wakeLock?.request('scre
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (K || RU.balaye || S && !S.ex.fini)) veille(); });
 function arreter() {
   if (!S) return; clearInterval(S.minuterie); if (S.garde != null) navigator.geolocation.clearWatch(S.garde);
+  S.micro?.fermer(); clearTimeout(S.finEcoute); etatMicro('');
   if (S.ecoute) removeEventListener('devicemotion', S.ecoute);
   S.flux?.getTracks().forEach(t => t.stop()); try { verrou?.release(); } catch {} verrou = null;
 }
@@ -314,14 +344,15 @@ function arreter() {
 function finir() {
   if (!S || S.clos) return; S.clos = true; S.ex.fini = true; if (S.exces) cloreExces(); arreter();
   const st = S.ex.stats, km = (st.distance / 1000).toFixed(1).replace('.', ','), min = S.t0 == null ? 0 : Math.round((S.t - S.t0) / 60000), P = S.ex.points, B = S.frein?.bilan, O = S.obs;
-  const F = [...P.filter(p => p.genre !== 'evite').map(p => ({ t: p.genre === 'contresens' ? 'Contresens probable' : p.virage ? 'Virage interdit effectué' : 'Entrée en sens interdit', d: p.rue || 'Rue sans nom', xy: [p.x, p.y], g: 'sens' })), ...S.faits];
+  const F = [...P.filter(p => p.genre !== 'evite').map(p => ({ t: p.genre === 'contresens' ? 'Contresens probable' : p.virage ? 'Virage interdit effectué' : 'Entrée en sens interdit', d: p.rue || 'Rue sans nom', xy: [p.x, p.y], g: 'sens' })), ...S.faits.filter(f => f.g !== 'sensCam' || !P.some(p => p.genre !== 'evite' && Math.hypot(p.x - f.xy[0], p.y - f.xy[1]) < 80))];
   const freins = (S.frein?.liste || []).map(f => ({ niveau: f.niveau, de: f.de, a: f.a, leve: f.leve, tard: f.tard, courbe: f.courbe, lieu: f.lieu }));
   const E = Examen.evaluer({ faits: F, freinages: freins, ronds: O.ronds, accel: O.accel });
   const C = [['Pièges évités', `${st.evites}/${st.evites + st.tombes}`], ['Excès de vitesse', F.filter(f => f.g === 'vitesse').length]];
   if (B) C.push(['Freinages doux', B.total ? `${B.doux}/${B.total}` : '0']);
+  if (st.justifies) C.push(['Refus justifiés', st.justifies]);
   if (O.stops.vus) C.push(['Stops marqués', `${O.stops.marques}/${O.stops.vus}`]);
   if (O.ronds.vus) C.push(['Ronds-points', O.ronds.vus]);
-  if (S.camera) C.push(['Feux lus au passage', S.feuxVus]);
+  if (S.camera) C.push(['Feux lus au passage', S.feuxVus], ['Sens interdits lus', O.sensLus]);
   const ev = [...new Set(P.filter(p => p.genre === 'evite').map(p => p.rue).filter(Boolean))], pas = Math.max(1, Math.ceil(S.ex.trace.length / 500));
   const titre = `${S.c ? 'Circuit ' + S.c : 'Balade libre'}, ${km} km`;
   const R = { id: Date.now(), titre, date: new Date().toLocaleDateString('fr-BE', { day: 'numeric', month: 'long' }), min, essai: !!S.simu,
@@ -343,7 +374,7 @@ function montrerBilan(R, relu) {
   $('chiffres').replaceChildren(...R.chiffres.map(([a, b]) => { const d = el('div'); d.append(el('dt', a), el('dd', b)); return d; }));
   const ligne = f => { const li = el('li', f.t); if (f.d) li.append(el('small', f.d)); return li; };
   $('conseils').replaceChildren(...(R.conseils.length ? R.conseils : [{ t: 'Rien de mesuré à corriger', d: 'Demande à ton guide de coter ce que le téléphone ne voit pas.' }]).map(ligne));
-  const GR = {}, POIDS = ['sens', 'feu', 'stop', 'vitesse', 'virage', 'rond'], groupe = f => f.g === 'vitesse' ? 'Au-dessus de la limite' : f.t; // une ligne par sorte de faute
+  const GR = {}, POIDS = ['sens', 'sensCam', 'feu', 'stop', 'vitesse', 'virage', 'rond', 'refus'], groupe = f => f.g === 'vitesse' ? 'Au-dessus de la limite' : f.t; // une ligne par sorte de faute
   for (const f of R.faits) (GR[groupe(f)] ||= []).push(f);
   const FA = Object.entries(GR).sort((x, y) => POIDS.indexOf(x[1][0].g) - POIDS.indexOf(y[1][0].g)).map(([t, L]) => { const li = el('li', L.length > 1 ? `${t}, ${L.length} fois` : L[0].t); li.append(...L.slice(0, 4).map(f => el('small', L.length > 1 && f.t !== t ? `${f.t}, ${f.d}` : f.d))); if (L.length > 4) li.append(el('small', `et ${L.length - 4} autre${L.length > 5 ? 's' : ''}, sur le plan`)); return li; });
   $('faits').replaceChildren(...(FA.length ? FA : [ligne({ t: "Aucune faute relevée par l'app" })]));

@@ -185,8 +185,8 @@ const ORD = ['', 'première', 'deuxième', 'troisième', 'quatrième', 'cinquiè
 class Examinateur {
   constructor(g, options, emettre) {
     this.g = g; this.o = { circuit: 0, rayon: 2500, duree: 30, pieges: .5, hasard: Math.random, ...options }; this.emettre = emettre;
-    this.calage = new Calage(g); this.passages = new Map(); this.ordre = null; this.attente = null; this.fini = false;
-    this.stats = { ordres: 0, pieges: 0, evites: 0, tombes: 0, manques: 0, distance: 0 }; this.trace = []; this.points = [];
+    this.calage = new Calage(g); this.passages = new Map(); this.refuses = new Map(); this.ordre = null; this.attente = null; this.fini = false;
+    this.stats = { ordres: 0, pieges: 0, evites: 0, tombes: 0, manques: 0, justifies: 0, distance: 0 }; this.trace = []; this.points = [];
     this.etapes = this.o.circuit ? CIRCUITS[this.o.circuit - 1].map(e => e.slice()) : null; this.etape = 0;
     this.retour = false; this.cur = null; this.nb = 0; this.dernierDit = -1e9; this.hors = 0; this.contre = 0; this.feuVu = null;
   }
@@ -255,6 +255,7 @@ class Examinateur {
     }
     const longueur = o => o.dist + o.chemin.slice(o.entree || o.chemin.length).reduce((a, x) => a + g.e(x).len, 0);
     const cout = o => longueur(o) + (o.piege ? Math.min(...o.alt.map(a => this.D[a])) : this.D[o.vers]);
+    const permis = L.filter(o => !(t - this.refuses.get(o.vers) < 900000)); if (permis.length < L.length && (!P.force || permis.some(o => !o.piege))) L = permis; // rue refusée par le conducteur : proposer autre chose
     L.forEach(o => o.cout = cout(o)); L = L.filter(o => isFinite(o.cout)); if (!L.length && P.force) return;
     const attendre = P.fin != null && isFinite(this.D[P.fin]) ? P.dist - g.e(P.fin).len + this.D[P.fin] : Infinity;
     const min = Math.min(attendre, ...L.map(o => o.cout));
@@ -339,8 +340,23 @@ class Examinateur {
       return;
     }
     const arrive = g.debut(d) === g.fin(o.chemin.at(-1)) || (o.reste ?? 99) < 25;
-    if (o.piege && arrive) { if (!loin) return; this.stats.evites++; noter('evite'); clore('evite'); }
+    if (o.piege && arrive) { if (!loin) return; this.stats.evites++; this.dernierEvite = { t, rue: g.e(o.vers).nom }; noter('evite'); clore('evite'); }
     else { if (!o.piege) this.stats.manques++; else this.stats.pieges--; clore('autre'); }
+  }
+  // Le conducteur dit qu'il ne peut pas suivre l'ordre. vu : la caméra vient de lire un sens interdit
+  justifier(t, vu = false) {
+    const g = this.g, o = this.ordre;
+    if (!o) { // dit juste après avoir dépassé la rue
+      const e = this.dernierEvite; if (!e || t - e.t > 10000 || e.dit) return null; e.dit = true; this.stats.justifies++; this.dire('reponse', 'Exact, bien vu.', t); return { juste: true, rue: e.rue };
+    }
+    if (o.type !== 'D' && o.type !== 'G') return null;
+    const rue = g.e(o.vers).nom, [x, y] = g.point(o.vers, 0), juste = !!o.piege || vu; this.ordre = null; this.attente = null;
+    if (o.piege) { this.stats.evites++; this.points.push({ genre: 'evite', x: Math.round(x), y: Math.round(y), rue, virage: o.piege === 2 }); }
+    this.refuses.set(o.vers, t);
+    if (juste) this.stats.justifies++;
+    this.emettre({ genre: 'resolu', resultat: 'justifie', piege: o.piege, texte: '', t });
+    this.dire('reponse', o.piege ? 'Exact, bien vu. Continuez, je vous donne une autre direction.' : vu ? "D'accord. Continuez, je vous donne une autre direction." : "Selon ma carte, cette rue est autorisée. Continuez, je vous donne une autre direction.", t);
+    return { juste, rue, xy: [Math.round(x), Math.round(y)] };
   }
   // Alerte si la voiture roule réellement à contresens
   sensInterdit(m, t) {

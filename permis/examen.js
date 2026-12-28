@@ -12,7 +12,7 @@ const ecart = (a, b) => ((a - b) % 360 + 540) % 360 - 180;
 /* Observe la conduite position après position. noter(fait) reçoit chaque défaut mesuré. */
 class Observateur {
   constructor(g, noter, { appris = [], apprendre = () => {} } = {}) { // appris : stops lus par la caméra lors de trajets précédents
-    this.apprendre = apprendre; this.cam = null; this.dernierStop = null;
+    this.apprendre = apprendre; this.cam = null; this.dernierStop = null; this.sens = null; this.sensLus = 0;
     this.g = g; this.noter = noter; this.V = []; this.stop = null; this.stops = { vus: 0, marques: 0 }; this.ronds = { vus: 0, vite: 0 }; this.accel = 0; this.virage = null; this.lateral = 0; this.dansRond = null;
     // Un stop concerne le sens de marche dont le carrefour le plus proche est devant
     this.panneaux = new Map();
@@ -37,6 +37,17 @@ class Observateur {
     if ((this.panneaux.get(m.d) || []).some(q => q.s > m.s - 5)) return; // déjà connu
     this.cam = { d: m.d, min: m.vitesse, dist: 0, lieu: null, passe: null };
   }
+  // La caméra vient de lire un sens interdit. dist : distance estimée en m ; cote : écart en m avec l'axe de la voiture
+  sensVu(m, t, dist, cote) {
+    if (!(this.sensLuT && t - this.sensLuT < 12000)) this.sensLus++; this.sensLuT = t;
+    if (dist < 28 && Math.abs(cote) < 4.5) this.sens = { t, reste: dist + 12, vire: 0, rue: this.g.e(m.d).nom }; // devant la voiture, pas dans une rue latérale
+  }
+  // Panneau dépassé sans tourner : la voiture est probablement entrée dans la rue
+  suivreSens(v, dt, t, lieu) {
+    const s = this.sens, a = this.V.at(-1).cap, b = this.V.at(-2)?.cap; s.reste -= v * dt; if (a != null && b != null) s.vire += ecart(a, b);
+    if (Math.abs(s.vire) > 30 || t - s.t > 60000) this.sens = null;
+    else if (s.reste <= 0) { this.sens = null; this.noter({ g: 'sensCam', t: 'Panneau sens interdit dépassé, à vérifier', d: `${lieu.rue || s.rue || 'Rue sans nom'}, panneau lu par la caméra`, xy: lieu.xy, quand: t }); }
+  }
   suivreCam(m, v, dt) {
     const c = this.cam, g = this.g; c.dist += v * dt; c.min = Math.min(c.min, v);
     if (!c.passe && m.d !== c.d) {
@@ -51,7 +62,7 @@ class Observateur {
   }
   position(m, p, ex) { // m : position calée sur la rue ; p : position GPS brute
     const g = this.g, e = g.e(m.d), [x, y] = g.xy(p.lat, p.lon), v = m.vitesse, t = p.t, D = this.V.at(-1), lieu = { rue: e.nom, xy: [Math.round(x), Math.round(y)] };
-    if (D && t <= D.t) return; if (D && t - D.t > 4000) { this.V = []; this.virage = null; this.stop = null; this.cam = null; }
+    if (D && t <= D.t) return; if (D && t - D.t > 4000) { this.V = []; this.virage = null; this.stop = null; this.cam = null; this.sens = null; }
     this.V.push({ v, t, cap: p.cap >= 0 && p.cap != null ? p.cap : null, d: m.d }); while (t - this.V[0].t > 6000) this.V.shift();
     // Stop : vitesse la plus basse à moins de 25 m du panneau
     if (!this.stop) for (const q of this.panneaux.get(m.d) || []) if (m.s < q.s + 3 && Math.hypot(q.x - x, q.y - y) < 25) this.stop = { ...q, min: v, t, lieu };
@@ -60,6 +71,7 @@ class Observateur {
       if (Math.hypot(s.x - x, s.y - y) < 25) s.min = Math.min(s.min, v);
       else { this.stop = null; this.juger(s.min, s.lieu.rue, s.lieu.xy); }
     }
+    if (this.sens) this.suivreSens(v, D ? (t - D.t) / 1000 : 0, t, lieu);
     if (this.cam) this.suivreCam(m, v, D ? (t - D.t) / 1000 : 0);
     // Rond-point : vitesse à l'entrée
     if (e.rond && !this.dansRond && ex.nbc >= 2) { this.dansRond = { t }; this.ronds.vus++; if (v * 3.6 > 35) { this.ronds.vite++; this.noter({ g: 'rond', t: 'Rond-point abordé vite', d: `Environ ${Math.round(v * 3.6)} km/h à l'entrée`, xy: lieu.xy }); } }
@@ -84,6 +96,7 @@ function evaluer({ faits, freinages = [], ronds = { vus: 0, vite: 0 }, accel = 0
   const de = g => faits.filter(f => f.g === g), conseil = (poids, t, d) => conseils.push({ poids, t, d });
   const S = de('sens'), F = de('feu'), P = de('stop'), X = de('vitesse'), V = de('virage'), R = de('rond');
   if (S.length) { coter(4, 1, 3, S.map(f => f.t).join(', ')); conseil(10, 'Repérer les sens interdits', "Cherche le panneau avant de mettre le clignotant. Si la rue est interdite, continue et signale-le calmement."); }
+  else { const Q = de('sensCam'); if (Q.length) { coter(4, 1, 2, 'panneau sens interdit dépassé selon la caméra, à vérifier'); conseil(8, 'Repérer les sens interdits', "Cherche le panneau avant de t'engager. Si la rue est interdite, continue et signale-le calmement."); } }
   if (F.length) { const rouge = F.some(f => /rouge/.test(f.t)); coter(3, 1, rouge ? 3 : 2, F.map(f => f.t).join(', ')); conseil(rouge ? 9 : 6, 'Anticiper les feux', "Lève le pied dès que tu vois un feu, même vert, et prépare-toi à t'arrêter. L'orange impose l'arrêt, sauf si tu ne peux plus t'arrêter en sécurité."); }
   if (P.length) { coter(3, 1, P.some(f => f.grave) ? 3 : 2, nb(P.length, 'stop') + ' à revoir'); conseil(8, 'Marquer les stops', "Les roues doivent s'immobiliser complètement, même quand la voie est libre."); }
   if (X.length) { const m = Math.max(...X.map(f => f.plus || 0)); coter(1, 1, m >= 20 ? 3 : 2, `${nb(X.length, 'dépassement')} de la limite, jusqu'à ${Math.round(m)} km/h de trop`); conseil(m >= 20 ? 9 : 5 + Math.min(3, X.length), 'Tenir la limite', "Regarde ton compteur après chaque panneau et à chaque entrée d'agglomération."); }
