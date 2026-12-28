@@ -24,7 +24,7 @@ const majReglages = () => {
   $('libre').hidden = reg.parcours !== 'libre'; $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
 };
 $('accueil').addEventListener('change', majReglages); majReglages();
-const montrer = id => { for (const m of ['accueil', 'conduite', 'bilan']) $(m).hidden = m !== id; scrollTo(0, 0); };
+const montrer = id => { for (const m of ['accueil', 'calibrage', 'conduite', 'bilan']) $(m).hidden = m !== id; scrollTo(0, 0); };
 const erreur = t => { $('erreur').textContent = t; $('erreur').hidden = !t; if (t) $('erreur').scrollIntoView({ block: 'center' }); };
 const hist = () => { const H = lire('trajets', []); $('historique').hidden = !H.length; $('historique').querySelector('ul').replaceChildren(...H.slice(0, 5).map(h => { const li = document.createElement('li'), s = document.createElement('small'); li.textContent = h.titre; s.textContent = h.detail; li.append(s); return li; })); };
 hist();
@@ -73,9 +73,9 @@ const rond = n => `<circle cx="100" cy="88" r="66"/><path d="M100 154v32"/><text
 
 /* ---------- Trajet ---------- */
 let S = null;
-async function demarrer(simu) {
+async function demarrer(simu, flux) {
   erreur(''); majReglages(); parler(' ');
-  if (!simu && !navigator.geolocation) return erreur("Ce navigateur ne donne pas accès au GPS. Ouvre l'application dans Safari.");
+  if (!simu && !navigator.geolocation) return flux?.getTracks().forEach(t => t.stop()), montrer('accueil'), erreur("Ce navigateur ne donne pas accès au GPS. Ouvre l'application dans Safari.");
   const libre = reg.parcours === 'libre', c = libre ? 0 : reg.parcours === 'hasard' ? 1 + Math.floor(Math.random() * 8) : +reg.parcours;
   S = { simu, c, hasard: reg.parcours === 'hasard', faits: [], t0: null, derniereVit: 0, exces: null, couleurs: [], limCam: null, votes: [], positions: 0, feuxVus: 0 };
   S.ex = new Examinateur(G, { circuit: c, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
@@ -89,7 +89,7 @@ async function demarrer(simu) {
   } else {
     S.garde = navigator.geolocation.watchPosition(p => recevoir({ lat: p.coords.latitude, lon: p.coords.longitude, precision: p.coords.accuracy, vitesse: p.coords.speed, cap: p.coords.heading, t: p.timestamp || Date.now() }),
       e => { if (e.code === 1) { arreter(); montrer('accueil'); erreur("L'accès à la position est refusé. Autorise-le dans Réglages, Confidentialité, Service de localisation, puis relance."); } else afficher(null, 'Signal GPS perdu', 'Continuez prudemment.'); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
-    if (reg.camera) lancerCamera();
+    if (flux) lancerCamera(flux);
   }
 }
 function recevoir(p) {
@@ -110,6 +110,7 @@ function evenement(ev) {
     if (ev.genre === 'ordre') { dernier = ev.texte; el.classList.remove('danger'); afficher(ev.fleche === 'R' ? rond(ev.n) : FL[ev.fleche], ev.texte, ''); }
     parler(ev.texte); S.attendVoix = Date.now() + 6000;
   } else if (ev.genre === 'demi') { dernier = ev.texte; afficher(FL.U, ev.texte, ''); parler(ev.texte); }
+  else if (ev.genre === 'impasse') { dernier = ev.texte; afficher(null, ev.texte, ''); parler(ev.texte); }
   else if (ev.genre === 'danger') { el.classList.add('danger'); afficher(FL.X, ev.texte, ''); parler(ev.texte, true); setTimeout(() => el.classList.remove('danger'), 9000); }
   else if (ev.genre === 'resolu') { if (ev.resultat !== 'tombe') { dernier = ''; afficher(null, 'Continuez', ''); } }
   else if (ev.genre === 'hors') { afficher(null, 'Route inconnue', "L'application couvre Braine-le-Comte et ses environs, à 9 km à la ronde."); parler('Vous êtes en dehors de la zone.'); }
@@ -140,28 +141,81 @@ function majBande(v) { $('vit').firstElementChild.textContent = Math.round(v * 3
 
 /* ---------- Caméra ---------- */
 const COUL = { rouge: '#ff2a2a', orange: '#ffab1a', vert: '#21e08a' };
-async function lancerCamera() {
-  const moi = S; $('cam').hidden = false; const vid = $('cam').querySelector('video'), pt = $('cam').querySelector('i');
-  try {
-    if (typeof MODELE === 'undefined') throw 0;
-    const flux = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
-    if (S !== moi) { flux.getTracks().forEach(t => t.stop()); return; }
-    S.flux = flux; vid.srcObject = flux; await vid.play(); S.camera = true;
-  } catch { if (S === moi) { $('cam').hidden = true; S.camera = false; $('info').textContent = 'Caméra indisponible, le trajet continue sans elle.'; } return; }
-  const vision = new Voir.Vision(MODELE), cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+const vision = typeof MODELE === 'undefined' ? null : new Voir.Vision(MODELE);
+const toile = document.createElement('canvas'), pinceau = toile.getContext('2d', { willReadFrequently: true });
+const ouvrirCamera = () => navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+// Zone analysée, en fractions de l'image : centre x, bas du cadre y, zoom. Un réglage par orientation du téléphone.
+const ZONES = { paysage: { x: .56, y: .66, z: 1 }, portrait: { x: .5, y: .62, z: 1 } };
+const sensImage = (W, H) => W > H ? 'paysage' : 'portrait';
+function zone(W, H) {
+  const o = sensImage(W, H), c = { ...ZONES[o], ...lire('camera.' + o, {}) }, w = (o === 'paysage' ? .76 : 1) / c.z, h = (o === 'paysage' ? .6 : .4) / c.z;
+  return { x: Math.max(0, Math.min(1 - w, c.x - w / 2)), y: Math.max(0, Math.min(1 - h, c.y - h)), w, h, o, c };
+}
+function analyserImage(vid) {
+  const W = vid.videoWidth, H = vid.videoHeight, q = zone(W, H), e = Math.min(1, 1300 / (W * q.w));
+  toile.width = Math.round(W * q.w * e); toile.height = Math.round(H * q.h * e); pinceau.drawImage(vid, W * q.x, H * q.y, W * q.w, H * q.h, 0, 0, toile.width, toile.height);
+  const px = pinceau.getImageData(0, 0, toile.width, toile.height).data; return { px, L: toile.width, l: toile.height, q, r: vision.analyser(px, toile.width, toile.height) };
+}
+async function lancerCamera(flux) {
+  const moi = S, vid = $('cam').querySelector('video'), pt = $('cam').querySelector('i');
+  S.flux = flux; $('cam').hidden = false; vid.srcObject = flux;
+  try { await vid.play(); if (!vision) throw 0; S.camera = true; } catch { if (S === moi) { $('cam').hidden = true; $('info').textContent = 'Caméra indisponible, le trajet continue sans elle.'; } return; }
   const boucle = () => {
-    if (S !== moi || S.ex.fini) return;
-    const W = vid.videoWidth, H = vid.videoHeight, t0 = performance.now();
-    if (W && !document.hidden) {
-      // on garde la partie utile de l'image : le centre et la droite, au-dessus du capot
-      const [a, b, c, d] = W > H ? [.18, .06, .76, .6] : [0, .22, 1, .4], sw = W * c, sh = H * d, e = Math.min(1, 1300 / sw);
-      cv.width = Math.round(sw * e); cv.height = Math.round(sh * e); cx.drawImage(vid, W * a, H * b, sw, sh, 0, 0, cv.width, cv.height);
-      const r = vision.analyser(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height); voir(r, cv.width, pt);
-    }
+    if (S !== moi || S.ex.fini) return; const t0 = performance.now();
+    if (vid.videoWidth && !document.hidden) { const a = analyserImage(vid); voir(a.r, a.L, pt); }
     setTimeout(boucle, Math.max(120, 330 - (performance.now() - t0)));
   };
   boucle();
 }
+
+/* ---------- Calibrage ---------- */
+let K = null;
+async function calibrer() {
+  erreur(''); majReglages(); let flux; $('demarrer').disabled = true;
+  try { if (!vision) throw 0; flux = await ouvrirCamera(); } catch { reg.camera = false; $('camera').checked = false; ecrire('reglages', reg); erreur("La caméra n'est pas accessible. Autorise-la dans Réglages, Safari, Appareil photo, ou démarre sans elle."); return; } finally { $('demarrer').disabled = false; }
+  const moi = K = { flux, vus: 0 }, vid = $('vue').querySelector('video'); montrer('calibrage'); vid.srcObject = flux; veille(); await vid.play().catch(() => {}); placer();
+  const boucle = () => {
+    if (K !== moi) return;
+    if (vid.videoWidth && !document.hidden) { placer(); controler(analyserImage(vid)); }
+    setTimeout(boucle, 300);
+  };
+  boucle();
+}
+function placer() {
+  const v = $('vue').querySelector('video'); if (!v.videoWidth) return; const q = zone(v.videoWidth, v.videoHeight), s = $('cadre').style;
+  s.left = q.x * 100 + '%'; s.top = q.y * 100 + '%'; s.width = q.w * 100 + '%'; s.height = q.h * 100 + '%'; if (document.activeElement !== $('zoom')) $('zoom').value = q.c.z; return q;
+}
+function regler(f) {
+  const v = $('vue').querySelector('video'); if (!v.videoWidth) return; const q = zone(v.videoWidth, v.videoHeight), c = f({ x: q.x + q.w / 2, y: q.y + q.h, z: q.c.z });
+  ecrire('camera.' + q.o, c); placer();
+}
+function dire(nom, etat, texte) { const l = document.querySelector(`[data-c=${nom}]`); l.className = etat; if (l.textContent !== texte) l.textContent = texte; }
+function controler({ px, L, l, q, r }) {
+  // luminosité moyenne et netteté (écarts entre pixels voisins)
+  let m = 0, d = 0, n = 0, brule = 0;
+  for (let y = 2; y < l - 2; y += 4) for (let x = 2; x < L - 2; x += 4) { const k = (y * L + x) * 4, g = px[k + 1]; m += g; if (g > 250) brule++; const e = 4 * g - px[k - 3] - px[k + 5] - px[k - L * 4 + 1] - px[k + L * 4 + 1]; d += e * e; n++; }
+  m /= n; d /= n;
+  if (m < 35) dire('lum', 'non', 'Image trop sombre'); else if (m > 215 || brule / n > .45) dire('lum', 'non', 'Image éblouie, change un peu l\'angle'); else dire('lum', 'ok', 'Bonne luminosité');
+  if (d < 12) dire('net', 'non', 'Image floue, nettoie l\'objectif ou le pare-brise'); else dire('net', 'ok', 'Image nette');
+  const T = [...r.feux.map(f => ({ ...f, w: f.t * 2, h: f.t * 2, nom: 'Feu ' + f.classe })), ...r.panneaux.map(p => ({ ...p, nom: p.classe + ' km/h' }))];
+  $('reperes').replaceChildren(...T.map(f => { const b = document.createElement('b'), s = document.createElement('span'); b.style.cssText = `left:${(q.x + (f.x - f.w / 2) / L * q.w) * 100}%;top:${(q.y + (f.y - f.h / 2) / l * q.h) * 100}%;width:${f.w / L * q.w * 100}%;height:${f.h / l * q.h * 100}%`; s.textContent = f.nom; b.append(s); return b; }));
+  if (T.length) K.vu = { t: Date.now(), nom: T[0].nom };
+  if (K.vu && Date.now() - K.vu.t < 4000) dire('vu', 'ok', 'Reconnu : ' + K.vu.nom); else dire('vu', '', 'Vise un feu ou un panneau de vitesse pour tester (facultatif)');
+}
+{
+  const c = $('cadre'); let g = null;
+  c.onpointerdown = e => { c.setPointerCapture(e.pointerId); g = { x: e.clientX, y: e.clientY }; };
+  c.onpointermove = e => { if (!g) return; const B = $('vue').getBoundingClientRect(), dx = (e.clientX - g.x) / B.width, dy = (e.clientY - g.y) / B.height; g = { x: e.clientX, y: e.clientY }; regler(p => ({ ...p, x: p.x + dx, y: p.y + dy })); };
+  c.onpointerup = c.onpointercancel = () => { g = null; };
+  c.onkeydown = e => { const d = { ArrowLeft: [-.02, 0], ArrowRight: [.02, 0], ArrowUp: [0, -.02], ArrowDown: [0, .02] }[e.key]; if (d) { e.preventDefault(); regler(p => ({ ...p, x: p.x + d[0], y: p.y + d[1] })); } };
+}
+// le zoom garde le centre du cadre en place
+$('zoom').oninput = () => regler(p => { const z = +$('zoom').value, v = $('vue').querySelector('video'), h = sensImage(v.videoWidth, v.videoHeight) === 'paysage' ? .6 : .4; return { x: p.x, y: p.y - h / p.z / 2 + h / z / 2, z }; });
+$('calReset').onclick = () => { const v = $('vue').querySelector('video'); if (v.videoWidth) { const o = sensImage(v.videoWidth, v.videoHeight); ecrire('camera.' + o, ZONES[o]); $('zoom').blur(); placer(); } };
+const quitterCalibrage = garder => { const f = K?.flux; K = null; $('vue').querySelector('video').srcObject = null; if (!garder) f?.getTracks().forEach(t => t.stop()); return garder ? f : null; };
+$('calOk').onclick = () => demarrer(false, quitterCalibrage(true));
+$('calSans').onclick = () => { quitterCalibrage(false); demarrer(false); };
+
 function voir(r, W, pt) {
   const t = Date.now();
   // Feu : le plus grand, le plus proche du centre ; il doit être vu deux fois de suite
@@ -184,7 +238,7 @@ function franchirFeu(ev) {
 /* ---------- Écran allumé ---------- */
 let verrou = null;
 async function veille() { try { verrou = await navigator.wakeLock?.request('screen'); } catch {} }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S && !S.ex.fini) veille(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (K || S && !S.ex.fini)) veille(); });
 function arreter() {
   if (!S) return; clearInterval(S.minuterie); if (S.garde != null) navigator.geolocation.clearWatch(S.garde);
   S.flux?.getTracks().forEach(t => t.stop()); try { verrou?.release(); } catch {} verrou = null;
@@ -219,7 +273,7 @@ function dessiner(T, L, E) {
   const pt = (p, f, r) => { x.beginPath(); x.arc(X(p), Y(p), r, 0, 7); x.fillStyle = f; x.fill(); x.lineWidth = 2; x.strokeStyle = '#fff'; x.stroke(); };
   E.forEach(p => pt([p.x, p.y], sombre ? '#ff7a55' : '#ee4c25', 6)); L.forEach(f => f.xy && pt(f.xy, sombre ? '#fff' : '#17171a', 7));
 }
-$('demarrer').onclick = () => demarrer(false); $('essai').onclick = () => demarrer(true);
+$('demarrer').onclick = () => $('camera').checked ? calibrer() : demarrer(false); $('essai').onclick = () => demarrer(true);
 $('repeter').onclick = () => parler(dernier || "Continuez tout droit.", true);
 $('terminer').onclick = () => { synth?.cancel(); finir(); };
 $('retour').onclick = () => { S = null; montrer('accueil'); };

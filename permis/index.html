@@ -44,6 +44,17 @@
   <div class="actions"><p id="erreur" role="alert" hidden></p><button id="demarrer">Démarrer</button></div>
 </main>
 
+<main id="calibrage" hidden>
+  <h1>Règle la caméra</h1>
+  <p class="lieu">Téléphone fixé, voiture à l'arrêt. Fais glisser le cadre : la route au loin doit être en bas du cadre, les feux et panneaux dedans.</p>
+  <div id="vue"><video playsinline muted></video><div id="cadre" tabindex="0" role="application" aria-label="Zone analysée, flèches pour la déplacer"></div><div id="reperes"></div></div>
+  <div class="carte">
+    <label for="zoom">Zoom<input id="zoom" type="range" min="1" max="3" step="0.1"></label>
+    <ul id="controles"><li data-c="lum"></li><li data-c="net"></li><li data-c="vu"></li></ul>
+  </div>
+  <div class="actions"><button id="calOk">C'est bon, démarrer</button><div class="duo"><button id="calReset" class="lien">Remettre à zéro</button><button id="calSans" class="lien">Sans caméra</button></div></div>
+</main>
+
 <main id="conduite" hidden>
   <div id="ordre"><div id="haut"><span id="etapes"></span><span id="chrono"></span></div><svg id="fleche" viewBox="0 0 200 200" aria-hidden="true"></svg><p id="phrase" aria-live="polite"></p><p id="info"></p></div>
   <div id="bande">

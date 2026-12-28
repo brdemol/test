@@ -248,7 +248,9 @@ class Examinateur {
     const g = this.g, { d, s, vitesse: v } = this.cur;
     let P = this.options(d, s, v); if (P.force && !P.L.some(o => !o.piege)) P = this.options(d, s, v, true); let L = P.L;
     if (!isFinite(this.D[d]) && !L.some(o => isFinite(this.D[o.vers]))) {
-      if (t - (this.dernierDemi || -1e9) > 40000) { this.dernierDemi = t; this.dire('demi', "Dès que c'est possible en sécurité, faites demi-tour.", t); }
+      if (t - (this.dernierDemi || -1e9) > 40000) { this.dernierDemi = t; // jamais de demi-tour conseillé dans une rue à sens unique
+        if (g.legal(d ^ 1)) this.dire('demi', "Dès que c'est possible en sécurité, faites demi-tour.", t);
+        else this.dire('impasse', "Je ne connais pas de sortie par ici. Suivez la signalisation, je reprendrai ensuite.", t); }
       return;
     }
     const longueur = o => o.dist + o.chemin.slice(o.entree || o.chemin.length).reduce((a, x) => a + g.e(x).len, 0);
