@@ -12,7 +12,7 @@ const PARCOURS = [
   { v: 'hasard', t: 'Au hasard', nom: 'Circuit au hasard', s: "Un des 8 circuits, tiré au sort comme à l'examen." },
   { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
 ];
-const reg = { parcours: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, micro: false, camera: false, ...lire('reglages', {}) };
+const reg = { parcours: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, micro: false, camera: false, voix: 'claire', ...lire('reglages', {}) };
 $('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
 for (const k of ['rayon', 'duree', 'pieges']) $(k).value = reg[k];
@@ -116,16 +116,18 @@ $('balayer').onclick = async () => {
 };
 
 /* ---------- Voix ---------- */
-const synth = window.speechSynthesis; let voix = null, dernier = '';
-const choisirVoix = () => { const V = synth ? synth.getVoices().filter(v => /^fr/i.test(v.lang)) : []; voix = V.find(v => /BE/.test(v.lang)) || V.find(v => /FR/.test(v.lang) && v.localService) || V[0] || null; };
-if (synth) { choisirVoix(); synth.addEventListener?.('voiceschanged', choisirVoix); }
-let finParole = 0; // au-delà, on considère que la voix a fini même si le navigateur ne le dit pas
-function parler(t, urgent) {
-  if (!synth || !t) return; if (urgent) synth.cancel();
-  const u = new SpeechSynthesisUtterance(t); u.lang = voix ? voix.lang : 'fr-FR'; if (voix) u.voice = voix; u.rate = .98; synth.speak(u);
-  finParole = Math.max(urgent ? 0 : finParole, Date.now()) + 1500 + t.length * 90;
-}
-$('testVoix').onclick = () => { parler('À la prochaine, tournez à droite.', true); if (!synth) erreur("La voix n'est pas disponible dans ce navigateur."); };
+const bouche = new Voix.Parole(); let dernier = '';
+const parler = (t, urgent) => bouche.dire(t, urgent);
+if (!Voix.VOIX.some(v => v[0] === reg.voix)) reg.voix = 'claire';
+bouche.choisir(reg.voix);
+$('voix').append(...Voix.VOIX.map(([k, t]) => {
+  const b = el('button', t); b.type = 'button'; b.setAttribute('aria-pressed', reg.voix === k);
+  b.onclick = async () => {
+    bouche.taire(); bouche.debloquer(); $('voix').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); reg.voix = k; ecrire('reglages', reg);
+    const ok = await bouche.choisir(k); if (reg.voix !== k) return; $('etatParole').textContent = ok ? '' : "Cette voix n'a pas pu être chargée. Vérifie ta connexion."; if (ok) parler('Au rond-point, prenez la deuxième sortie.', true);
+  };
+  return b;
+}));
 
 /* ---------- Flèches ---------- */
 const FL = {
@@ -140,13 +142,13 @@ const rond = n => `<circle cx="100" cy="88" r="66"/><path d="M100 154v32"/><text
 /* ---------- Trajet ---------- */
 let S = null;
 async function demarrer(simu, flux) {
-  erreur(''); majReglages(); parler(' ');
+  erreur(''); majReglages(); bouche.debloquer();
   if (!simu && !navigator.geolocation) return flux?.getTracks().forEach(t => t.stop()), montrer('accueil'), erreur("Ce navigateur ne donne pas accès au GPS. Ouvre l'application dans Safari.");
   const libre = reg.parcours === 'libre', c = libre ? 0 : reg.parcours === 'hasard' ? 1 + Math.floor(Math.random() * 8) : +reg.parcours;
   S = { simu, c, hasard: reg.parcours === 'hasard', faits: [], t0: null, derniereVit: 0, exces: null, couleurs: [], limCam: null, votes: [], positions: 0, feuxVus: 0 };
   S.obs = new Examen.Observateur(G, f => { if (S) S.faits.push(f); }, { appris: lire('stops', []).filter(q => q.n >= 2).map(q => [q.x, q.y]), apprendre: retenirStop });
   S.ex = new Examinateur(G, { circuit: c, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
-  if (!simu && reg.micro && voixPrete) { const moi = S; S.micro = new Micro.Ecoute({ quand: () => { if (S === moi) refuser(); }, parle: () => !!synth && (synth.speaking || synth.pending) && Date.now() < finParole, etat: e => { if (S === moi) etatMicro(e); } }); S.micro.ouvrir(); }
+  if (!simu && reg.micro && voixPrete) { const moi = S; S.micro = new Micro.Ecoute({ quand: () => { if (S === moi) refuser(); }, parle: () => bouche.parle, etat: e => { if (S === moi) etatMicro(e); } }); S.micro.ouvrir(); }
   else etatMicro('');
   if (cle()) S.tomtom = new LimitesTomTom(G, cle(), { compteur, connues: limitesTT, etat: x => { if (S) S.etatTT = x; } });
   if (!simu) { // détecteur de mouvement : l'iPhone demande l'autorisation au moment du toucher
@@ -159,7 +161,7 @@ async function demarrer(simu, flux) {
   veille();
   if (simu) {
     const [x, y] = c ? CENTRE_EXAMEN : RESEAU.centre; S.sim = new Simulateur(G, { x, y });
-    S.minuterie = setInterval(() => { if (!S || S.ex.fini || synth && synth.speaking && S.attendVoix > Date.now()) return; recevoir(S.sim.avancer(1)); }, 300);
+    S.minuterie = setInterval(() => { if (!S || S.ex.fini || bouche.parle && S.attendVoix > Date.now()) return; recevoir(S.sim.avancer(1)); }, 300);
   } else {
     S.garde = navigator.geolocation.watchPosition(p => recevoir({ lat: p.coords.latitude, lon: p.coords.longitude, precision: p.coords.accuracy, vitesse: p.coords.speed, cap: p.coords.heading, t: p.timestamp || Date.now() }),
       e => { if (e.code === 1) { arreter(); montrer('accueil'); erreur("L'accès à la position est refusé. Autorise-le dans Réglages, Confidentialité, Service de localisation, puis relance."); } else afficher(null, 'Signal GPS perdu', 'Continuez prudemment.'); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
@@ -426,7 +428,7 @@ function dessiner(T, L, E) {
 }
 $('demarrer').onclick = () => $('camera').checked ? calibrer() : demarrer(false); $('essai').onclick = () => demarrer(true);
 $('repeter').onclick = () => parler(dernier || "Continuez tout droit.", true);
-$('terminer').onclick = () => { synth?.cancel(); finir(); };
+$('terminer').onclick = () => { bouche.taire(); finir(); };
 $('retour').onclick = () => { S = null; montrer('accueil'); };
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }

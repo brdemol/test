@@ -99,3 +99,5 @@ button.retour{padding:0;color:var(--lien);margin:-10px 0 4px;text-align:left}
 
 .gros{gap:12px}.gros button:disabled{opacity:.45}#micEtat{margin:10px 0 0;text-align:center;color:var(--doux);font-size:15px;min-height:1.4em}
 @media(orientation:landscape) and (max-height:560px){#micEtat{position:absolute;right:max(18px,env(safe-area-inset-right));top:8px;margin:0}}
+
+#voix{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#voix button{min-height:50px;border-radius:25px;padding:0 6px;background:var(--creux);color:var(--encre);font-size:17px;font-weight:700}#voix [aria-pressed=true]{background:var(--accent);color:#fff}#etatParole{margin:8px 0 0}#etatParole:empty{display:none}
