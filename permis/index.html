@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>GPS d'examen – Braine-le-Comte</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b4ea2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GPS examen">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" href="icone-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="accueil">
+  <header>
+    <svg viewBox="0 0 120 120" aria-hidden="true"><path d="M52 112V66q0-16 16-16h14v18l32-28-32-28v18H64Q32 30 32 62v50z"/></svg>
+    <div><h1>GPS d'examen</h1><p>Braine-le-Comte. Des ordres, pas d'itinéraire.</p></div>
+  </header>
+
+  <section>
+    <h2>Parcours</h2>
+    <div id="parcours" role="radiogroup" aria-label="Parcours"></div>
+    <div id="libre" class="ligne" hidden>
+      <label for="rayon">Zone<select id="rayon"><option value="2000">Ville</option><option value="5000" selected>Ville et villages proches</option><option value="8500">Jusqu'à 8 km</option></select></label>
+      <label for="duree">Durée<select id="duree"><option value="20">20 min</option><option value="30" selected>30 min</option><option value="45">45 min</option><option value="60">1 h</option></select></label>
+    </div>
+  </section>
+
+  <section>
+    <h2>Réglages</h2>
+    <label class="reglage" for="pieges"><span>Ordres impossibles<small>Rue à sens unique ou virage interdit : à toi de le repérer.</small></span><select id="pieges"><option value="0">Aucun</option><option value="0.25">Rares</option><option value="0.5" selected>Normaux</option><option value="0.85">Fréquents</option></select></label>
+    <label class="reglage" for="alerteVitesse"><span>Prévenir à voix haute si je roule trop vite<small>Sinon, seulement dans le bilan.</small></span><input type="checkbox" role="switch" id="alerteVitesse" checked></label>
+    <label class="reglage" for="camera"><span>Caméra (expérimental)<small>Lit les panneaux de vitesse et la couleur des feux. Téléphone fixé, vue dégagée sur la route.</small></span><input type="checkbox" role="switch" id="camera"></label>
+    <button id="testVoix" class="discret">Tester la voix</button>
+  </section>
+
+  <p class="avis">Les panneaux, les feux et ton guide passent toujours avant l'application. Règle tout à l'arrêt.</p>
+  <p id="erreur" role="alert" hidden></p>
+  <section id="historique" hidden><h2>Derniers trajets</h2><ul></ul></section>
+  <details id="installer"><summary>Installer sur l'iPhone</summary><p>Dans Safari, touche le bouton Partager, puis « Sur l'écran d'accueil ». L'application s'ouvre ensuite comme les autres et fonctionne sans connexion.</p></details>
+  <footer>Rues © les contributeurs d'<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, via Overture Maps, version du 5 décembre 2026. Points de passage valables jusqu'au 30 juin 2027.</footer>
+  <div class="actions"><button id="demarrer">Démarrer</button><button id="essai" class="second">Essai sans conduire</button></div>
+</main>
+
+<main id="conduite" hidden>
+  <div id="haut"><span id="etapes"></span><span id="chrono"></span></div>
+  <div id="ordre" aria-live="polite"><svg id="fleche" viewBox="0 0 200 200" aria-hidden="true"></svg><p id="phrase"></p><p id="info"></p></div>
+  <div id="bande">
+    <div id="vit"><b>0</b><span>km/h</span></div>
+    <div id="lim"><b></b></div>
+    <div id="cam" hidden><video playsinline muted></video><i></i></div>
+  </div>
+  <div class="actions"><button id="repeter">Répéter</button><button id="terminer" class="second">Terminer</button></div>
+</main>
+
+<main id="bilan" hidden>
+  <h1>Bilan du trajet</h1>
+  <p id="resume"></p>
+  <canvas id="carte" role="img" aria-label="Trajet parcouru"></canvas>
+  <dl id="chiffres"></dl>
+  <h2>À revoir</h2>
+  <ul id="faits"></ul>
+  <p class="avis" id="note"></p>
+  <div class="actions"><button id="retour">Nouveau trajet</button></div>
+</main>
+
+<script src="reseau.js"></script>
+<script src="moteur.js"></script>
+<script src="vision.js"></script>
+<script src="modele.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
