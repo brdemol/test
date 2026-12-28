@@ -83,3 +83,16 @@ button.retour{padding:0;color:var(--lien);margin:-10px 0 4px;text-align:left}
 #chiffres{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:18px 12px;margin-bottom:0}
 #chiffres div{display:flex;flex-direction:column-reverse}#chiffres dd{margin:0;font-size:34px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}#chiffres dt{color:var(--doux);font-size:15px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+#historique li button{display:block;width:100%;min-height:44px;padding:0;background:none;color:var(--lien);font-size:17px;font-weight:600;text-align:left}
+#verdict b{display:block;font-size:26px;line-height:1.15;font-weight:800;letter-spacing:-.02em}#verdict span{display:block;margin-top:6px}#verdict small{display:block;margin-top:8px;color:var(--doux);font-size:15px}
+#verdict.non{background:#8f0a11;color:#fff}#verdict.non small{color:#fff}
+#barreFreins{display:flex;gap:3px;height:16px;border-radius:8px;overflow:hidden}#barreFreins .doux,#legendeFreins .doux::before{background:#1fa463}#barreFreins .fort,#legendeFreins .fort::before{background:#e8a13a}#barreFreins .brusque,#legendeFreins .brusque::before{background:var(--rouge)}
+#legendeFreins{display:flex;flex-wrap:wrap;gap:4px 18px;margin:10px 0 14px;font-weight:600}#legendeFreins [class]::before{content:"";display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:7px}
+.aide{margin:0 0 8px;color:var(--doux);font-size:15px}
+#grille details{border-top:1px solid var(--trait)}#grille summary{color:inherit;justify-content:space-between;gap:12px;line-height:1.25}
+.pastilles{display:flex;gap:5px;flex:none}.pastilles i{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:800 15px/1 system-ui;background:var(--creux);color:var(--doux)}
+.pastilles .c1{background:#13713f;color:#fff}.pastilles .c2{background:#e8a13a;color:#17171a}.pastilles .c3{background:var(--rouge);color:#fff}
+#grille fieldset{border:0;margin:0;padding:4px 0 16px}#grille legend{padding:0;font-weight:600}#grille fieldset small{display:block;color:var(--doux);font-size:14px;line-height:1.35}
+#grille fieldset div{display:grid;grid-template-columns:2fr 3fr 3fr;gap:6px;margin-top:8px}#grille fieldset button{min-height:46px;border-radius:14px;padding:0 4px;background:var(--creux);color:var(--encre);font-size:15px;font-weight:600}
+#grille [aria-pressed=true].c1{background:#13713f;color:#fff}#grille [aria-pressed=true].c2{background:#e8a13a;color:#17171a}#grille [aria-pressed=true].c3{background:var(--rouge);color:#fff}

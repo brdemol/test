@@ -26,7 +26,7 @@ const majReglages = () => {
 $('accueil').addEventListener('change', majReglages); majReglages();
 const montrer = id => { for (const m of ['accueil', 'rues', 'calibrage', 'conduite', 'bilan']) $(m).hidden = m !== id; scrollTo(0, 0); };
 const erreur = t => { $('erreur').textContent = t; $('erreur').hidden = !t; if (t) $('erreur').scrollIntoView({ block: 'center' }); };
-const hist = () => { const H = lire('trajets', []); $('historique').hidden = !H.length; $('historique').querySelector('ul').replaceChildren(...H.slice(0, 5).map(h => { const li = document.createElement('li'), s = document.createElement('small'); li.textContent = h.titre; s.textContent = h.detail; li.append(s); return li; })); };
+const hist = () => { const H = lire('trajets', []); $('historique').hidden = !H.length; $('historique').querySelector('ul').replaceChildren(...H.slice(0, 10).map(h => { const li = el('li'), R = h.id && lire('rapports', []).find(r => r.id === h.id), c = R ? el('button', h.titre) : li; if (R) { c.onclick = () => montrerBilan(R, true); li.append(c); } else li.textContent = h.titre; c.append(el('small', h.detail)); return li; })); };
 hist();
 if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) $('installer').hidden = true;
 
@@ -130,6 +130,7 @@ async function demarrer(simu, flux) {
   if (!simu && !navigator.geolocation) return flux?.getTracks().forEach(t => t.stop()), montrer('accueil'), erreur("Ce navigateur ne donne pas accès au GPS. Ouvre l'application dans Safari.");
   const libre = reg.parcours === 'libre', c = libre ? 0 : reg.parcours === 'hasard' ? 1 + Math.floor(Math.random() * 8) : +reg.parcours;
   S = { simu, c, hasard: reg.parcours === 'hasard', faits: [], t0: null, derniereVit: 0, exces: null, couleurs: [], limCam: null, votes: [], positions: 0, feuxVus: 0 };
+  S.obs = new Examen.Observateur(G, f => { if (S) S.faits.push(f); });
   S.ex = new Examinateur(G, { circuit: c, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
   if (cle()) S.tomtom = new LimitesTomTom(G, cle(), { compteur, connues: limitesTT, etat: x => { if (S) S.etatTT = x; } });
   if (!simu) { // détecteur de mouvement : l'iPhone demande l'autorisation au moment du toucher
@@ -155,7 +156,8 @@ function recevoir(p) {
   if (p.precision > 80) { afficher(null, 'Signal GPS trop imprécis', 'Placez le téléphone près du pare-brise.'); return; }
   if (S.positions === 1 || $('phrase').textContent.startsWith('Signal') || $('phrase').textContent.startsWith('Recherche')) afficher(null, 'Avancez tout droit', '');
   const cur = S.ex.position(p); if (!S || S.ex.fini) return;
-  if (S.frein) { S.temps = p.t - performance.now(); S.frein.vitesse(cur ? cur.vitesse : Math.max(0, p.vitesse || 0), p.t, p.precision, { rue: S.ex.rue, xy: S.ex.trace.at(-1) }); }
+  if (cur) S.obs.position(cur, p, S.ex);
+  if (S.frein) { S.temps = p.t - performance.now(); S.frein.vitesse(cur ? cur.vitesse : Math.max(0, p.vitesse || 0), p.t, p.precision, { rue: S.ex.rue, xy: S.ex.trace.at(-1), ctx: S.obs.devant(S.ex), courbe: S.obs.lateral >= 2 }); }
   if (cur && S.tomtom && S.ex.nbc >= 2) S.tomtom.suivre(cur.d);
   const v = cur ? cur.vitesse : Math.max(0, p.vitesse || 0); S.v = v; vitesse(v, p); majBande(v);
   const m = Math.floor((p.t - S.t0) / 60000); $('chrono').textContent = m + ' min';
@@ -194,7 +196,7 @@ function vitesse(v, p) {
     if (!S.exces.dit && S.t - S.exces.t >= 3000) { S.exces.dit = true; if (reg.alerteVitesse && S.t - S.derniereVit > 15000) { S.derniereVit = S.t; parler(`Attention, ${l.v}.`); } }
   } else if (S.exces) cloreExces();
 }
-function cloreExces() { const e = S.exces; S.exces = null; if (e && S.t - e.t >= 3000) S.faits.push({ g: 'vitesse', t: `${Math.round(e.max)} km/h pour ${e.lim}`, d: `${e.rue || 'Rue sans nom'}, limite selon ${e.source}`, xy: e.xy }); }
+function cloreExces() { const e = S.exces; S.exces = null; if (e && S.t - e.t >= 3000) S.faits.push({ g: 'vitesse', t: `${Math.round(e.max)} km/h pour ${e.lim}`, d: `${e.rue || 'Rue sans nom'}, limite selon ${e.source}`, xy: e.xy, plus: e.max - e.lim, tt: e.source === 'TomTom' }); }
 function majBande(v) { $('vit').firstElementChild.textContent = Math.round(v * 3.6); const l = S && S.ex.cur ? limite().v : 0; $('lim').firstElementChild.textContent = l || '?'; $('lim').classList.toggle('inconnue', !l); }
 
 /* ---------- Caméra ---------- */
@@ -306,21 +308,73 @@ function arreter() {
 /* ---------- Bilan ---------- */
 function finir() {
   if (!S || S.clos) return; S.clos = true; S.ex.fini = true; if (S.exces) cloreExces(); arreter();
-  const st = S.ex.stats, km = (st.distance / 1000).toFixed(1).replace('.', ','), min = S.t0 == null ? 0 : Math.round((S.t - S.t0) / 60000);
-  const titre = S.c ? 'Circuit ' + S.c : 'Balade libre', P = S.ex.points;
-  const L = [
-    ...P.filter(p => p.genre !== 'evite').map(p => ({ t: p.genre === 'contresens' ? 'Contresens probable' : p.virage ? 'Virage interdit effectué' : 'Entrée en sens interdit', d: p.rue || 'Rue sans nom', xy: [p.x, p.y], g: 'sens' })), ...S.faits,
-    ...(S.frein ? S.frein.liste.filter(f => f.niveau !== 'doux').map(f => ({ g: 'frein', t: f.niveau === 'brusque' ? 'Freinage brusque' : 'Freinage un peu fort', d: `${f.lieu?.rue || 'Rue sans nom'}, de ${f.de} à ${f.a} km/h`, xy: f.lieu?.xy })) : [])];
-  $('resume').textContent = `${titre}${S.simu ? ' (essai)' : ''}, ${km} km en ${min} min.` + (S.c && S.ex.etape < 3 ? ` ${S.ex.etape} point${S.ex.etape > 1 ? 's' : ''} de passage sur 3.` : '');
-  const C = [['Ordres donnés', st.ordres], ['Pièges évités', `${st.evites}/${st.evites + st.tombes}`], ['Excès de vitesse', S.faits.filter(f => f.g === 'vitesse').length]];
-  const B = S.frein?.bilan; if (B) C.push(['Freinages doux', B.total ? `${B.doux}/${B.total}` : '0']);
+  const st = S.ex.stats, km = (st.distance / 1000).toFixed(1).replace('.', ','), min = S.t0 == null ? 0 : Math.round((S.t - S.t0) / 60000), P = S.ex.points, B = S.frein?.bilan, O = S.obs;
+  const F = [...P.filter(p => p.genre !== 'evite').map(p => ({ t: p.genre === 'contresens' ? 'Contresens probable' : p.virage ? 'Virage interdit effectué' : 'Entrée en sens interdit', d: p.rue || 'Rue sans nom', xy: [p.x, p.y], g: 'sens' })), ...S.faits];
+  const freins = (S.frein?.liste || []).map(f => ({ niveau: f.niveau, de: f.de, a: f.a, leve: f.leve, tard: f.tard, courbe: f.courbe, lieu: f.lieu }));
+  const E = Examen.evaluer({ faits: F, freinages: freins, ronds: O.ronds, accel: O.accel });
+  const C = [['Pièges évités', `${st.evites}/${st.evites + st.tombes}`], ['Excès de vitesse', F.filter(f => f.g === 'vitesse').length]];
+  if (B) C.push(['Freinages doux', B.total ? `${B.doux}/${B.total}` : '0']);
+  if (O.stops.vus) C.push(['Stops marqués', `${O.stops.marques}/${O.stops.vus}`]);
+  if (O.ronds.vus) C.push(['Ronds-points', O.ronds.vus]);
   if (S.camera) C.push(['Feux lus au passage', S.feuxVus]);
-  $('chiffres').innerHTML = C.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
-  $('faits').replaceChildren(...(L.length ? L : [{ t: 'Rien à signaler', d: '' }]).map(f => { const li = document.createElement('li'), s = document.createElement('small'); li.textContent = f.t; s.textContent = f.d; li.append(s); return li; }));
-  const ev = P.filter(p => p.genre === 'evite').map(p => p.rue).filter(Boolean);
-  $('note').textContent = (ev.length ? `Pièges évités : ${[...new Set(ev)].join(', ')}. ` : '') + (B?.total ? `Freinages mesurés ${S.frein.capteur ? 'avec le GPS et le détecteur de mouvement' : 'avec le GPS seul'}. Un freinage d'urgence peut être justifié. ` : '') + 'Vitesse mesurée par le GPS. Les limites viennent de la carte' + (S.tomtom ? ', de TomTom' : '') + ' ou de la caméra et peuvent être fausses.' + (S.etatTT === 'cle' ? ' TomTom a refusé ta clé pendant ce trajet.' : S.etatTT === 'quota' ? ' Le quota gratuit TomTom du mois est atteint.' : '');
-  montrer('bilan'); dessiner(S.ex.trace, L, P.filter(p => p.genre === 'evite'));
-  if (!S.simu && st.distance > 200) { const H = lire('trajets', []); H.unshift({ titre: `${titre}, ${km} km`, detail: `${new Date().toLocaleDateString('fr-BE', { day: 'numeric', month: 'long' })}, ${min} min, pièges évités ${st.evites}/${st.evites + st.tombes}, ${L.length} point${L.length > 1 ? 's' : ''} à revoir` }); ecrire('trajets', H.slice(0, 30)); hist(); }
+  const ev = [...new Set(P.filter(p => p.genre === 'evite').map(p => p.rue).filter(Boolean))], pas = Math.max(1, Math.ceil(S.ex.trace.length / 500));
+  const titre = `${S.c ? 'Circuit ' + S.c : 'Balade libre'}, ${km} km`;
+  const R = { id: Date.now(), titre, date: new Date().toLocaleDateString('fr-BE', { day: 'numeric', month: 'long' }), min, essai: !!S.simu,
+    resume: `${S.c ? 'Circuit ' + S.c : 'Balade libre'}${S.simu ? ' (essai)' : ''}, ${km} km en ${min} min.` + (S.c && S.ex.etape < 3 ? ` ${nombre(S.ex.etape, 'point')} de passage sur 3.` : ''),
+    chiffres: C, faits: F, freins, frein: B || null, conseils: E.conseils, cotes: E.cotes, proposees: { ...E.cotes }, raisons: E.raisons,
+    trace: S.ex.trace.filter((_, i, a) => i % pas === 0 || i === a.length - 1), evites: P.filter(p => p.genre === 'evite').map(p => [p.x, p.y]),
+    note: (ev.length ? `Pièges évités : ${ev.join(', ')}. ` : '') + (B?.total ? `Freinages mesurés ${S.frein.capteur ? 'avec le GPS et le détecteur de mouvement' : 'avec le GPS seul'}. Un freinage d'urgence peut être justifié. ` : '') + 'Vitesse mesurée par le GPS. Les limites viennent de la carte' + (S.tomtom ? ', de TomTom' : '') + ' ou de la caméra et peuvent être fausses.' + (S.etatTT === 'cle' ? ' TomTom a refusé ta clé pendant ce trajet.' : S.etatTT === 'quota' ? ' Le quota gratuit TomTom du mois est atteint.' : '') };
+  if (!S.simu && st.distance > 200) { const H = lire('trajets', []); H.unshift({ id: R.id, titre, detail: `${R.date}, ${min} min, pièges évités ${st.evites}/${st.evites + st.tombes}, ${nombre(F.length, 'faute')} à revoir` }); ecrire('trajets', H.slice(0, 30)); garder(R); hist(); }
+  montrerBilan(R);
+}
+// Les 10 derniers comptes rendus restent sur le téléphone, sans les limites reçues de TomTom
+function garder(R) {
+  const L = lire('rapports', []).filter(r => r.id !== R.id); L.push({ ...R, faits: R.faits.map(f => f.tt ? { ...f, t: 'Au-dessus de la limite', d: f.d.split(', limite')[0] } : f) });
+  ecrire('rapports', L.sort((a, b) => b.id - a.id).slice(0, 10));
+}
+let BI = null;
+function montrerBilan(R, relu) {
+  BI = R; $('retour').textContent = relu ? 'Accueil' : 'Nouveau trajet'; $('resume').textContent = (relu ? R.date + '. ' : '') + R.resume;
+  $('chiffres').replaceChildren(...R.chiffres.map(([a, b]) => { const d = el('div'); d.append(el('dt', a), el('dd', b)); return d; }));
+  const ligne = f => { const li = el('li', f.t); if (f.d) li.append(el('small', f.d)); return li; };
+  $('conseils').replaceChildren(...(R.conseils.length ? R.conseils : [{ t: 'Rien de mesuré à corriger', d: 'Demande à ton guide de coter ce que le téléphone ne voit pas.' }]).map(ligne));
+  const GR = {}, POIDS = ['sens', 'feu', 'stop', 'vitesse', 'virage', 'rond'], groupe = f => f.g === 'vitesse' ? 'Au-dessus de la limite' : f.t; // une ligne par sorte de faute
+  for (const f of R.faits) (GR[groupe(f)] ||= []).push(f);
+  const FA = Object.entries(GR).sort((x, y) => POIDS.indexOf(x[1][0].g) - POIDS.indexOf(y[1][0].g)).map(([t, L]) => { const li = el('li', L.length > 1 ? `${t}, ${L.length} fois` : L[0].t); li.append(...L.slice(0, 4).map(f => el('small', L.length > 1 && f.t !== t ? `${f.t}, ${f.d}` : f.d))); if (L.length > 4) li.append(el('small', `et ${L.length - 4} autre${L.length > 5 ? 's' : ''}, sur le plan`)); return li; });
+  $('faits').replaceChildren(...(FA.length ? FA : [ligne({ t: "Aucune faute relevée par l'app" })]));
+  const B = R.frein; $('partFreins').hidden = !B;
+  if (B) {
+    const T = [['doux', B.doux, 'doux'], ['fort', B.forts, B.forts > 1 ? 'forts' : 'fort'], ['brusque', B.brusques, B.brusques > 1 ? 'brusques' : 'brusque']];
+    $('barreFreins').hidden = !B.total; $('barreFreins').replaceChildren(...T.filter(x => x[1]).map(([c, n]) => { const s = el('span', null, c); s.style.flexGrow = n; return s; }));
+    $('legendeFreins').replaceChildren(...(B.total ? T.map(([c, n, t]) => el('span', `${n} ${t}`, c)) : [el('span', 'Aucun freinage mesuré pendant ce trajet.')]));
+    const A = []; if (B.juges) A.push({ t: `Pied levé avant de freiner : ${B.leves} fois sur ${B.juges}`, d: 'La voiture ralentissait déjà un peu avant que tu freines.' });
+    if (B.total) A.push({ t: B.tards ? `Freinages tardifs : ${B.tards}` : 'Aucun freinage tardif', d: "Freinage appuyé, avec l'essentiel de l'effort à la fin." }, { t: B.courbes ? `Freinages appuyés en virage : ${B.courbes}` : 'Aucun freinage appuyé en virage', d: 'Le freinage doit être terminé avant la courbe.' });
+    const durs = R.freins.filter(f => f.niveau !== 'doux').sort((a, b) => (b.niveau === 'brusque') - (a.niveau === 'brusque'));
+    $('listeFreins').replaceChildren(...A.map(ligne), ...durs.slice(0, 6).map(f => ligne({ t: f.niveau === 'brusque' ? 'Freinage brusque' : 'Freinage un peu fort', d: [f.lieu?.rue || 'Rue sans nom', Examen.AVANT[f.lieu?.ctx || ''], `de ${f.de} à ${f.a} km/h`, f.tard && 'tardif'].filter(Boolean).join(', ') })));
+  }
+  grille(); $('note').textContent = R.note; montrer('bilan');
+  dessiner(R.trace, [...R.faits, ...R.freins.filter(f => f.niveau !== 'doux').map(f => ({ xy: f.lieu?.xy }))], R.evites.map(([x, y]) => ({ x, y })));
+}
+const SIGNES = ['·', '✓', '~', '✕'];
+function grille() {
+  const { RUBRIQUES, ASPECTS, COTES } = Examen, R = BI;
+  const etat = (b, c) => { b.className = 'c' + c; b.textContent = SIGNES[c]; };
+  $('grille').replaceChildren(...RUBRIQUES.map((r, i) => {
+    const d = el('details'), s = el('summary'), P = el('span', null, 'pastilles'), pst = ASPECTS.map((_, j) => { const b = el('i'); etat(b, R.cotes[i + '-' + j] || 0); return b; });
+    const lire1 = () => P.setAttribute('aria-label', ASPECTS.map((a, j) => `${a} : ${COTES[R.cotes[i + '-' + j] || 0] || 'non coté'}`).join(', '));
+    P.setAttribute('role', 'img'); lire1(); P.append(...pst); s.append(el('span', r), P); d.append(s);
+    ASPECTS.forEach((a, j) => {
+      const k = i + '-' + j, f = el('fieldset'), g = el('div'); f.append(el('legend', a)); if (R.raisons[k]) f.append(el('small', `Proposé par l'app : ${R.raisons[k].join(' ; ')}`));
+      const B = [1, 2, 3].map(c => { const b = el('button', COTES[c], 'c' + c); b.type = 'button'; b.setAttribute('aria-pressed', R.cotes[k] === c); b.onclick = () => { const n = R.cotes[k] === c ? 0 : c; if (n) R.cotes[k] = n; else delete R.cotes[k]; B.forEach((x, q) => x.setAttribute('aria-pressed', q + 1 === n)); etat(pst[j], n); lire1(); conclure(); if (!R.essai && lire('rapports', []).some(x => x.id === R.id)) garder(R); }; return b; });
+      g.append(...B); f.append(g); d.append(f);
+    });
+    return d;
+  })); conclure();
+}
+function conclure() {
+  const v = Examen.verdict(BI.cotes), e = $('verdict'); e.className = 'carte ' + (v.non ? 'non' : '');
+  e.replaceChildren(el('b', v.non ? `${nombre(v.non, 'élément')} « non acquis »` : v.cotes === v.total ? "Aucun « non acquis »" : v.ameliorer ? `${nombre(v.ameliorer, 'élément')} à améliorer` : 'Aucune faute mesurée'),
+    el('span', v.non ? "À l'examen, un seul suffit pour être ajourné. Vérifie avec ton guide." : v.cotes === v.total ? "Tout est coté : selon cette grille, tu ne serais pas ajourné." : "Ce n'est pas encore un résultat : ton guide doit coter le reste."), el('small', `${v.cotes} éléments cotés sur ${v.total}`));
 }
 function dessiner(T, L, E) {
   const c = $('plan'), k = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight, x = c.getContext('2d'); c.width = W * k; c.height = H * k; x.scale(k, k); if (!T.length) return;

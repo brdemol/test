@@ -83,12 +83,17 @@
 </main>
 
 <main id="bilan" hidden>
-  <h1>Bilan du trajet</h1>
+  <h1>Compte rendu</h1>
   <p id="resume"></p>
+  <div id="verdict" class="carte" role="status"></div>
   <canvas id="plan" role="img" aria-label="Trajet parcouru"></canvas>
   <dl id="chiffres" class="carte"></dl>
-  <section class="carte"><h2>À revoir</h2>
-  <ul id="faits"></ul></section>
+  <section class="carte"><h2>À travailler en priorité</h2><ul id="conseils"></ul></section>
+  <section class="carte"><h2>Fautes relevées</h2><ul id="faits"></ul></section>
+  <section class="carte" id="partFreins"><h2>Ta façon de freiner</h2><div id="barreFreins" aria-hidden="true"></div><p id="legendeFreins"></p><ul id="listeFreins"></ul></section>
+  <section class="carte"><h2>Grille de l'examen</h2>
+  <p class="aide">Les 10 rubriques et 4 aspects de l'examen wallon. À l'arrêt, ton guide touche une rubrique pour la coter : le téléphone ne voit ni ton regard, ni tes clignotants, ni les distances, ni les priorités.</p>
+  <div id="grille"></div></section>
   <p class="avis" id="note"></p>
   <div class="actions"><button id="retour">Nouveau trajet</button></div>
 </main>
@@ -96,6 +101,7 @@
 <script src="reseau.js"></script>
 <script src="moteur.js"></script>
 <script src="freinage.js"></script>
+<script src="examen.js"></script>
 <script src="tomtom.js"></script>
 <script src="rues.js"></script>
 <script src="vision.js"></script>
