@@ -37,11 +37,27 @@
       <p id="etatCle" role="status"></p></div></details>
   </section>
   <section class="carte" id="historique" hidden><h2>Derniers trajets</h2><ul></ul></section>
+  <button id="ouvrirRues" class="second large">Restrictions des rues</button>
   <button id="essai" class="second large">Essai sans conduire</button>
   <p class="avis">Les panneaux, les feux et ton guide passent toujours avant l'application. Règle tout à l'arrêt.</p>
   <details id="installer"><summary>Installer sur l'iPhone</summary><p>Dans Safari, touche le bouton Partager, puis « Sur l'écran d'accueil ». L'application s'ouvre ensuite comme les autres et fonctionne sans connexion.</p></details>
   <footer>Rues © les contributeurs d'<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, via Overture Maps, version du 5 décembre 2026. Limites complémentaires, si une clé est fournie : © TomTom. Points de passage valables jusqu'au 30 juin 2027.</footer>
   <div class="actions"><p id="erreur" role="alert" hidden></p><button id="demarrer">Démarrer</button></div>
+</main>
+
+<main id="rues" hidden>
+  <button id="fermerRues" class="lien retour">‹ Accueil</button>
+  <h1>Les rues</h1>
+  <p class="lieu" id="bilanRues"></p>
+  <div class="carte">
+    <input id="cherche" type="search" placeholder="Chercher une rue ou un village" aria-label="Chercher une rue ou un village" autocomplete="off">
+    <select id="zoneRues" aria-label="Zone"><option value="2500">Ville de Braine-le-Comte</option><option value="5000">Ville et villages proches</option><option value="9500">Toute la zone, 9 km</option></select>
+    <div id="filtres" role="group" aria-label="Filtrer"></div>
+  </div>
+  <div class="carte" id="balayage"><p id="etatBalayage" role="status"></p><progress id="avance" max="1" value="0" hidden></progress><button id="balayer">Chercher avec TomTom</button></div>
+  <ul id="listeRues"></ul>
+  <button id="plusRues" class="second large" hidden>Afficher plus de rues</button>
+  <p class="avis">D'après OpenStreetMap et TomTom : une restriction récente ou temporaire peut manquer. Sur place, seul le panneau compte. Les limites lues chez TomTom sont oubliées quand tu fermes l'app.</p>
 </main>
 
 <main id="calibrage" hidden>
@@ -79,7 +95,9 @@
 
 <script src="reseau.js"></script>
 <script src="moteur.js"></script>
+<script src="freinage.js"></script>
 <script src="tomtom.js"></script>
+<script src="rues.js"></script>
 <script src="vision.js"></script>
 <script src="modele.js"></script>
 <script src="app.js"></script>

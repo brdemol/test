@@ -348,7 +348,8 @@ class Examinateur {
     if (g.legal(m.d) || e.genre === 1 || m.vitesse < 2 || m.marge < 2) { if (g.legal(m.d)) this.contre = 0; return; }
     if (this.contre === 0) this.contreS = m.s; this.contre++;
     if (this.contre === 4 && m.s - this.contreS > 12 && !(this.ordre && this.ordre.vers === m.d)) {
-      const [x, y] = g.point(m.d, m.s); this.points.push({ genre: 'contresens', x: Math.round(x), y: Math.round(y), rue: e.nom }); this.ordre = null;
+      const [x, y] = g.point(m.d, m.s), q = this.dernierContre; if (q && t - q.t < 60000 && Math.hypot(q.x - x, q.y - y) < 200) return; this.dernierContre = { t, x, y }; // une seule alerte par endroit
+      this.points.push({ genre: 'contresens', x: Math.round(x), y: Math.round(y), rue: e.nom }); this.ordre = null;
       this.dire('danger', 'Attention, vous semblez rouler en sens interdit. Arrêtez-vous dès que possible en sécurité.', t);
     }
   }
