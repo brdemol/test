@@ -29,7 +29,7 @@ function candidats(px, W, H) {
     }
     const w = x1 - x0 + 1, h = y1 - y0 + 1, r = w / h, plein = n / (w * h), t = Math.max(w, h);
     if (t >= 3 && t <= 70 && r > .5 && r < 1.9 && plein > .42) F.push({ c, x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2, t, n });
-    if (c === 1 && t >= 13 && t <= 220 && r > .68 && r < 1.4 && plein > .1 && plein < .72) P.push({ c, x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2, w, h, t, n });
+    if (c === 1 && t >= 13 && t <= 220 && r > .68 && r < 1.4 && plein > .1 && plein < .92) P.push({ c, x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2, w, h, t, n });
   }
   F.sort((a, b) => b.n - a.n); P.sort((a, b) => b.n - a.n);
   return { feux: F, panneaux: P };
@@ -88,7 +88,7 @@ class Vision {
   analyser(px, W, H, { max = 14, seuilFeu = .9, seuilPanneau = .95 } = {}) {
     const C = candidats(px, W, H), feux = [], panneaux = [];
     for (const f of C.feux.slice(0, max)) { const r = this.feu.predire(vignette(px, W, H, ...cadreFeu(f))); if (r.classe !== 'rien' && r.p >= seuilFeu) feux.push({ ...f, ...r }); }
-    for (const p of C.panneaux.slice(0, 8)) { const r = this.panneau.predire(vignette(px, W, H, ...cadrePanneau(p))); if (r.classe !== 'rien' && r.p >= seuilPanneau) panneaux.push({ ...p, ...r }); }
+    for (const p of C.panneaux.slice(0, 12)) { const r = this.panneau.predire(vignette(px, W, H, ...cadrePanneau(p))); if (r.classe !== 'rien' && r.p >= seuilPanneau) panneaux.push({ ...p, ...r }); }
     return { feux, panneaux };
   }
 }

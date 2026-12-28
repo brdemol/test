@@ -11,11 +11,12 @@ const ecart = (a, b) => ((a - b) % 360 + 540) % 360 - 180;
 
 /* Observe la conduite position après position. noter(fait) reçoit chaque défaut mesuré. */
 class Observateur {
-  constructor(g, noter) {
+  constructor(g, noter, { appris = [], apprendre = () => {} } = {}) { // appris : stops lus par la caméra lors de trajets précédents
+    this.apprendre = apprendre; this.cam = null; this.dernierStop = null;
     this.g = g; this.noter = noter; this.V = []; this.stop = null; this.stops = { vus: 0, marques: 0 }; this.ronds = { vus: 0, vite: 0 }; this.accel = 0; this.virage = null; this.lateral = 0; this.dansRond = null;
     // Un stop concerne le sens de marche dont le carrefour le plus proche est devant
     this.panneaux = new Map();
-    for (const [x, y] of g.R.stops) {
+    for (const [x, y] of g.R.stops.concat(appris)) {
       const C = g.proches(x, y, 4).filter(c => !g.t[c.i].genre).sort((a, b) => a.q - b.q), c = C[0]; if (!c || C[1] && C[1].q - c.q < 1) continue; // panneau placé sur le carrefour : rue concernée inconnue
       const e = g.t[c.i], d = 2 * c.i + (c.s > e.len / 2 ? 0 : 1), s = d & 1 ? e.len - c.s : c.s; if (!g.legal(d) || e.len - s > 40) continue;
       (this.panneaux.get(d) || this.panneaux.set(d, []).get(d)).push({ x, y, s });
@@ -30,17 +31,36 @@ class Observateur {
     if (reste < 70) { const B = g.branches(m.d); if (B.some(b => g.e(b.o).rond)) return 'rond-point'; if (B.length > 1) return 'carrefour'; }
     return this.lateral >= 1.5 ? 'virage' : '';
   }
+  // La caméra vient de lire un panneau stop : on surveille la vitesse jusqu'au carrefour suivant
+  stopVu(m, t) {
+    if (this.cam || this.stop || this.dernierStop && t - this.dernierStop < 15000 || this.g.e(m.d).rond) return;
+    if ((this.panneaux.get(m.d) || []).some(q => q.s > m.s - 5)) return; // déjà connu
+    this.cam = { d: m.d, min: m.vitesse, dist: 0, lieu: null, passe: null };
+  }
+  suivreCam(m, v, dt) {
+    const c = this.cam, g = this.g; c.dist += v * dt; c.min = Math.min(c.min, v);
+    if (!c.passe && m.d !== c.d) {
+      if (g.debut(m.d) === g.fin(c.d) && g.sortants[g.fin(c.d)].length > 2) { const L = g.e(c.d).len, q = g.point(c.d, Math.max(L * .75, L - 6)); c.passe = c.dist; c.xy = q.map(Math.round); c.rue = g.e(c.d).nom; }
+      c.d = m.d;
+    }
+    if (c.passe != null && c.dist - c.passe > 10) { this.cam = null; this.apprendre(c.xy); this.juger(c.min, c.rue, c.xy, true); } else if (c.dist > 200) this.cam = null; // panneau d'une autre rue
+  }
+  juger(min, rue, xy, camera) {
+    const k = Math.round(min * 3.6); this.stops.vus++; this.dernierStop = this.V.at(-1).t; if (k <= 4) { this.stops.marques++; return; }
+    this.noter({ g: 'stop', grave: k > 10 && !camera, t: k > 10 ? 'Stop probablement non marqué' : 'Stop : arrêt complet à vérifier', d: `${rue || 'Rue sans nom'}, passage à ${k} km/h au plus bas${camera ? ', panneau lu par la caméra' : ''}`, xy });
+  }
   position(m, p, ex) { // m : position calée sur la rue ; p : position GPS brute
     const g = this.g, e = g.e(m.d), [x, y] = g.xy(p.lat, p.lon), v = m.vitesse, t = p.t, D = this.V.at(-1), lieu = { rue: e.nom, xy: [Math.round(x), Math.round(y)] };
-    if (D && t <= D.t) return; if (D && t - D.t > 4000) { this.V = []; this.virage = null; this.stop = null; }
+    if (D && t <= D.t) return; if (D && t - D.t > 4000) { this.V = []; this.virage = null; this.stop = null; this.cam = null; }
     this.V.push({ v, t, cap: p.cap >= 0 && p.cap != null ? p.cap : null, d: m.d }); while (t - this.V[0].t > 6000) this.V.shift();
     // Stop : vitesse la plus basse à moins de 25 m du panneau
     if (!this.stop) for (const q of this.panneaux.get(m.d) || []) if (m.s < q.s + 3 && Math.hypot(q.x - x, q.y - y) < 25) this.stop = { ...q, min: v, t, lieu };
     if (this.stop) {
       const s = this.stop;
       if (Math.hypot(s.x - x, s.y - y) < 25) s.min = Math.min(s.min, v);
-      else { this.stop = null; const k = Math.round(s.min * 3.6); this.stops.vus++; if (k <= 4) this.stops.marques++; else this.noter({ g: 'stop', grave: k > 10, t: k > 10 ? 'Stop probablement non marqué' : "Stop : arrêt complet à vérifier", d: `${s.lieu.rue || 'Rue sans nom'}, passage à ${k} km/h au plus bas`, xy: s.lieu.xy }); }
+      else { this.stop = null; this.juger(s.min, s.lieu.rue, s.lieu.xy); }
     }
+    if (this.cam) this.suivreCam(m, v, D ? (t - D.t) / 1000 : 0);
     // Rond-point : vitesse à l'entrée
     if (e.rond && !this.dansRond && ex.nbc >= 2) { this.dansRond = { t }; this.ronds.vus++; if (v * 3.6 > 35) { this.ronds.vite++; this.noter({ g: 'rond', t: 'Rond-point abordé vite', d: `Environ ${Math.round(v * 3.6)} km/h à l'entrée`, xy: lieu.xy }); } }
     else if (!e.rond && this.dansRond && ex.nbc >= 2) this.dansRond = null;

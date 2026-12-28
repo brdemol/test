@@ -130,7 +130,7 @@ async function demarrer(simu, flux) {
   if (!simu && !navigator.geolocation) return flux?.getTracks().forEach(t => t.stop()), montrer('accueil'), erreur("Ce navigateur ne donne pas accès au GPS. Ouvre l'application dans Safari.");
   const libre = reg.parcours === 'libre', c = libre ? 0 : reg.parcours === 'hasard' ? 1 + Math.floor(Math.random() * 8) : +reg.parcours;
   S = { simu, c, hasard: reg.parcours === 'hasard', faits: [], t0: null, derniereVit: 0, exces: null, couleurs: [], limCam: null, votes: [], positions: 0, feuxVus: 0 };
-  S.obs = new Examen.Observateur(G, f => { if (S) S.faits.push(f); });
+  S.obs = new Examen.Observateur(G, f => { if (S) S.faits.push(f); }, { appris: lire('stops', []).filter(q => q.n >= 2).map(q => [q.x, q.y]), apprendre: retenirStop });
   S.ex = new Examinateur(G, { circuit: c, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
   if (cle()) S.tomtom = new LimitesTomTom(G, cle(), { compteur, connues: limitesTT, etat: x => { if (S) S.etatTT = x; } });
   if (!simu) { // détecteur de mouvement : l'iPhone demande l'autorisation au moment du toucher
@@ -149,6 +149,10 @@ async function demarrer(simu, flux) {
       e => { if (e.code === 1) { arreter(); montrer('accueil'); erreur("L'accès à la position est refusé. Autorise-le dans Réglages, Confidentialité, Service de localisation, puis relance."); } else afficher(null, 'Signal GPS perdu', 'Continuez prudemment.'); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
     if (flux) lancerCamera(flux);
   }
+}
+// Stops lus par la caméra : gardés sur le téléphone, utilisés même sans caméra dès qu'ils ont été vus lors de deux passages
+function retenirStop([x, y]) {
+  const L = lire('stops', []), q = L.find(q => Math.hypot(q.x - x, q.y - y) < 15); if (q) q.n++; else L.push({ x, y, n: 1 }); ecrire('stops', L.slice(-500));
 }
 function recevoir(p) {
   if (!S || S.ex.fini) return;
@@ -257,10 +261,10 @@ function controler({ px, L, l, q, r }) {
   m /= n; d /= n;
   if (m < 35) dire('lum', 'non', 'Image trop sombre'); else if (m > 215 || brule / n > .45) dire('lum', 'non', 'Image éblouie, change un peu l\'angle'); else dire('lum', 'ok', 'Bonne luminosité');
   if (d < 12) dire('net', 'non', 'Image floue, nettoie l\'objectif ou le pare-brise'); else dire('net', 'ok', 'Image nette');
-  const T = [...r.feux.map(f => ({ ...f, w: f.t * 2, h: f.t * 2, nom: 'Feu ' + f.classe })), ...r.panneaux.map(p => ({ ...p, nom: p.classe + ' km/h' }))];
+  const T = [...r.feux.map(f => ({ ...f, w: f.t * 2, h: f.t * 2, nom: 'Feu ' + f.classe })), ...r.panneaux.map(p => ({ ...p, nom: p.classe === 'stop' ? 'Stop' : p.classe + ' km/h' }))];
   $('reperes').replaceChildren(...T.map(f => { const b = document.createElement('b'), s = document.createElement('span'); b.style.cssText = `left:${(q.x + (f.x - f.w / 2) / L * q.w) * 100}%;top:${(q.y + (f.y - f.h / 2) / l * q.h) * 100}%;width:${f.w / L * q.w * 100}%;height:${f.h / l * q.h * 100}%`; s.textContent = f.nom; b.append(s); return b; }));
   if (T.length) K.vu = { t: Date.now(), nom: T[0].nom };
-  if (K.vu && Date.now() - K.vu.t < 4000) dire('vu', 'ok', 'Reconnu : ' + K.vu.nom); else dire('vu', '', 'Vise un feu ou un panneau de vitesse pour tester (facultatif)');
+  if (K.vu && Date.now() - K.vu.t < 4000) dire('vu', 'ok', 'Reconnu : ' + K.vu.nom); else dire('vu', '', 'Vise un feu, un stop ou un panneau de vitesse pour tester (facultatif)');
 }
 {
   const c = $('cadre'); let g = null;
@@ -285,8 +289,9 @@ function voir(r, W, pt) {
   if (a.c && (a.c === b.c || a.c === d.c)) S.feu = { c: a.c, t };
   pt.style.background = S.feu && t - S.feu.t < 1200 ? COUL[S.feu.c] : '#333';
   // Panneau : même valeur lue au moins deux fois en deux secondes
-  for (const p of r.panneaux) S.votes.push({ t, v: +p.classe }); S.votes = S.votes.filter(x => t - x.t < 2000);
-  for (const p of r.panneaux) if (S.votes.filter(x => x.v === +p.classe).length >= 2 && S.ex.cur) S.limCam = { v: +p.classe, rue: S.ex.rue, dist: S.ex.stats.distance };
+  const V = r.panneaux.filter(p => p.classe !== 'stop'); if (V.length < r.panneaux.length) { if (S.stopVu && t - S.stopVu < 2000 && S.ex.cur && S.t) S.obs.stopVu(S.ex.cur, S.t); S.stopVu = t; }
+  for (const p of V) S.votes.push({ t, v: +p.classe }); S.votes = S.votes.filter(x => t - x.t < 2000);
+  for (const p of V) if (S.votes.filter(x => x.v === +p.classe).length >= 2 && S.ex.cur) S.limCam = { v: +p.classe, rue: S.ex.rue, dist: S.ex.stats.distance };
 }
 function franchirFeu(ev) {
   if (!S.camera) return; const f = S.feu; if (!f || Date.now() - f.t > 3000 || ev.vitesse < 2) return;
