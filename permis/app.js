@@ -184,7 +184,7 @@ async function demarrer(simu, flux) {
     const D = window.DeviceMotionEvent; S.ecoute = e => S?.frein?.mouvement(e.acceleration, e.accelerationIncludingGravity, S.temps ? performance.now() + S.temps : 0);
     if (D) (D.requestPermission ? D.requestPermission() : Promise.resolve('granted')).then(x => { if (x === 'granted' && S?.ecoute) addEventListener('devicemotion', S.ecoute); }).catch(() => {});
   }
-  montrer('conduite'); $('interdit').disabled = true; $('conduite').className = ''; dernier = ''; afficher(null, simu ? "Trajet d'essai" : 'Recherche du GPS…', ''); $('cam').hidden = true; majBande(0); $('etapes').textContent = ''; $('chrono').textContent = '';
+  montrer('conduite'); $('conduite').className = ''; dernier = ''; afficher(null, simu ? "Trajet d'essai" : 'Recherche du GPS…', ''); $('cam').hidden = true; majBande(0); $('etapes').textContent = ''; $('chrono').textContent = '';
   parler("Je vous donnerai les directions. Sans indication, continuez tout droit.", true);
   veille();
   if (simu) {
@@ -218,7 +218,7 @@ function evenement(ev) {
   const el = $('conduite');
   if (ev.genre === 'ordre' || ev.genre === 'rappel') {
     if (ev.genre === 'ordre') { dernier = ev.texte; el.classList.remove('danger'); afficher(ev.fleche === 'R' ? rond(ev.n) : FL[ev.fleche], ev.texte, ''); }
-    parler(ev.texte); S.attendVoix = Date.now() + 6000; if (ev.genre === 'ordre') attendreRefus(ev.fleche === 'D' || ev.fleche === 'G'); // après chaque virage demandé, pour ne pas trahir les pièges
+    parler(ev.texte); S.attendVoix = Date.now() + 6000; if (ev.genre === 'ordre') attendreRefus(true); // après chaque ordre, quel qu'il soit : ni le bouton ni le micro ne doivent trahir les pièges
   } else if (ev.genre === 'reponse') { dernier = ev.texte; afficher(null, ev.texte, ''); parler(ev.texte, true); }
   else if (ev.genre === 'demi') { dernier = ev.texte; afficher(FL.U, ev.texte, ''); parler(ev.texte); }
   else if (ev.genre === 'impasse') { dernier = ev.texte; afficher(null, ev.texte, ''); parler(ev.texte); }
@@ -231,13 +231,14 @@ function evenement(ev) {
   if (S && S.sim) S.sim.recevoir(ev);
 }
 // « Je ne peux pas, c'est interdit » : dit au micro ou touché à l'écran
-function refuser() {
+function refuser(touche) {
   if (!S || S.ex.fini || S.t == null) return; const vu = !!S.obs.sensLuT && S.t - S.obs.sensLuT < 15000, r = S.ex.justifier(S.t, vu);
   if (r && !r.juste) S.faits.push({ g: 'refus', t: 'Ordre refusé, rue autorisée selon la carte', d: `${r.rue || 'Rue sans nom'}, à vérifier sur place`, xy: r.xy });
+  if (!r && touche) { $('info').textContent = "Pas d'ordre à refuser pour l'instant"; clearTimeout(S.finInfo); const moi = S; S.finInfo = setTimeout(() => { if (S === moi && $('info').textContent.startsWith("Pas d'ordre")) $('info').textContent = ''; }, 4000); }
 }
 function etatMicro(e) { $('micEtat').textContent = e === 'ecoute' ? 'Je vous écoute' : e === 'charge' ? 'Le micro se prépare…' : e === 'bloque' ? 'Micro indisponible, utilisez le bouton' : ''; }
-function attendreRefus(oui) { $('interdit').disabled = !oui; clearTimeout(S?.finEcoute); if (oui) S.micro?.ecouter(); else if (S) S.finEcoute = setTimeout(() => S?.micro?.arreter(), 8000); }
-$('interdit').onclick = refuser;
+function attendreRefus(oui) { clearTimeout(S?.finEcoute); if (oui) S.micro?.ecouter(); else if (S) S.finEcoute = setTimeout(() => S?.micro?.arreter(), 8000); }
+$('interdit').onclick = () => refuser(true); // toujours actif et identique : un bouton grisé dirait que la rue est permise
 function afficher(fl, phrase, info) { $('fleche').innerHTML = fl || ''; $('fleche').style.display = fl ? '' : 'none'; $('phrase').textContent = phrase; $('info').textContent = info; }
 
 /* ---------- Vitesse ---------- */

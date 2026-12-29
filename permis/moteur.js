@@ -349,7 +349,7 @@ class Examinateur {
     if (!o) { // dit juste après avoir dépassé la rue
       const e = this.dernierEvite; if (!e || t - e.t > 10000 || e.dit) return null; e.dit = true; this.stats.justifies++; this.dire('reponse', 'Exact, bien vu.', t); return { juste: true, rue: e.rue };
     }
-    if (o.type !== 'D' && o.type !== 'G') return null;
+    if (this.cur && g.e(this.cur.d).rond) return null; // déjà dans le rond-point : on garde la sortie annoncée
     const rue = g.e(o.vers).nom, [x, y] = g.point(o.vers, 0), juste = !!o.piege || vu; this.ordre = null; this.attente = null;
     if (o.piege) { this.stats.evites++; this.points.push({ genre: 'evite', x: Math.round(x), y: Math.round(y), rue, virage: o.piege === 2 }); }
     this.refuses.set(o.vers, t);
