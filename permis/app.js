@@ -45,15 +45,16 @@ $('micro').addEventListener('change', async () => {
 /* ---------- TomTom ---------- */
 const mois = () => new Date().toISOString().slice(0, 7);
 const compteur = { lire: () => { const c = lire('tomtom', {}); return c.m === mois() ? c.n : 0; }, plus() { ecrire('tomtom', { m: mois(), n: this.lire() + 1 }); } };
-const cle = () => { const c = lire('cle', ''); return typeof c === 'string' ? c : ''; };
-$('cleTomtom').value = cle();
+const CLE_INTEGREE = 'sLWNOblXa1zTrrlIhRcjU9HbskuGjCBL'; // clé gratuite de Tony, rendue publique à sa demande
+const cleSaisie = () => { const c = lire('cle', ''); return typeof c === 'string' ? c : ''; }, cle = () => cleSaisie() || CLE_INTEGREE;
+$('cleTomtom').value = cleSaisie();
 $('cleTomtom').addEventListener('change', () => { ecrire('cle', $('cleTomtom').value.trim()); $('etatCle').textContent = ''; });
 $('verifCle').onclick = async () => {
-  const k = $('cleTomtom').value.trim(), e = $('etatCle'); ecrire('cle', k); if (!k) { e.textContent = "Colle d'abord ta clé."; return; }
+  const k = $('cleTomtom').value.trim(), e = $('etatCle'); ecrire('cle', k);
   e.textContent = 'Vérification…'; $('verifCle').disabled = true;
   try {
     // quelques rues de Braine-le-Comte dont la carte ne connaît pas la limite, plus des rues connues pour comparer
-    const [cx, cy] = RESEAU.centre, T = new LimitesTomTom(G, k, { compteur }), prends = f => G.t.map((t, i) => [t, i]).filter(([t]) => !t.genre && !t.rond && t.coeur[0] && t.len > 90 && Math.hypot(t.p[0][0] - cx, t.p[0][1] - cy) < 1800 && f(t)).filter((_, i, a) => i % Math.ceil(a.length / 6) === 0).map(([, i]) => 2 * i);
+    const [cx, cy] = RESEAU.centre, T = new LimitesTomTom(G, cle(), { compteur }), prends = f => G.t.map((t, i) => [t, i]).filter(([t]) => !t.genre && !t.rond && t.coeur[0] && t.len > 90 && Math.hypot(t.p[0][0] - cx, t.p[0][1] - cy) < 1800 && f(t)).filter((_, i, a) => i % Math.ceil(a.length / 6) === 0).map(([, i]) => 2 * i);
     const souffler = () => new Promise(r => setTimeout(r, 250)); // TomTom limite à 5 demandes par seconde
     let lues = 0, n = 0, pareil = 0, m = 0;
     for (const d of prends(t => !t.vmax)) { await souffler(); const v = (await T.interroger([d])).get(d); n++; if (v) lues++; }

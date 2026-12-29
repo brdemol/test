@@ -32,8 +32,8 @@
     <label class="reglage" for="alerteVitesse"><span>Alerte de vitesse<small>À voix haute</small></span><input type="checkbox" role="switch" id="alerteVitesse" checked></label>
     <label class="reglage" for="micro"><span>Micro<small>Dis « je ne peux pas, c'est un sens unique » et l'app donne une autre direction. À télécharger une fois, 88 Mo, de préférence en Wi-Fi. Ta voix reste sur le téléphone.</small><small id="etatVoix" role="status" hidden></small></span><input type="checkbox" role="switch" id="micro"></label>
     <label class="reglage" for="camera"><span>Caméra<small>Vitesse, stops, sens interdits et feux, expérimental. Téléphone fixé, vue sur la route.</small></span><input type="checkbox" role="switch" id="camera"></label>
-    <details><summary>Clé TomTom</summary><div class="cle"><label for="cleTomtom">Clé TomTom<small>Complète les limites de vitesse que la carte ne connaît pas. La clé reste sur ce téléphone ; ta position est envoyée à TomTom sur les rues concernées.</small></label>
-      <div><input id="cleTomtom" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Colle ta clé ici"><button id="verifCle" class="second">Vérifier</button></div>
+    <details><summary>Clé TomTom</summary><div class="cle"><label for="cleTomtom">Clé TomTom<small>Complète les limites de vitesse que la carte ne connaît pas. Une clé est déjà intégrée ; colles-en une autre seulement pour la remplacer. Ta position est envoyée à TomTom sur les rues concernées.</small></label>
+      <div><input id="cleTomtom" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Clé intégrée"><button id="verifCle" class="second">Vérifier</button></div>
       <p id="etatCle" role="status"></p></div></details>
   </section>
   <section class="carte"><h2>Voix</h2><p class="aide">Touche un prénom pour l'écouter et le choisir.</p><div id="voix" role="group" aria-label="Voix"></div><p id="etatParole" class="aide" role="status"></p></section>
