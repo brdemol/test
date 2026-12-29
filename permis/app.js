@@ -12,15 +12,15 @@ const PARCOURS = [
   { v: 'hasard', t: 'Au hasard', nom: 'Circuit au hasard', s: "Un des 8 circuits, tiré au sort comme à l'examen." },
   { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
 ];
-const reg = { parcours: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, micro: false, camera: false, voix: 'claire', ...lire('reglages', {}) };
+const reg = { parcours: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, ...lire('reglages', {}) };
 $('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
 for (const k of ['rayon', 'duree', 'pieges']) $(k).value = reg[k];
-for (const k of ['alerteVitesse', 'micro', 'camera']) $(k).checked = reg[k];
+for (const k of ['alerteVitesse', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
 const majReglages = () => {
   reg.parcours = document.querySelector('[name=parcours]:checked').value;
   for (const k of ['rayon', 'duree', 'pieges']) reg[k] = $(k).value;
-  for (const k of ['alerteVitesse', 'micro', 'camera']) reg[k] = $(k).checked;
+  for (const k of ['alerteVitesse', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
   $('libre').hidden = reg.parcours !== 'libre'; $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
 };
 $('accueil').addEventListener('change', majReglages); majReglages();
@@ -29,6 +29,21 @@ const erreur = t => { $('erreur').textContent = t; $('erreur').hidden = !t; if (
 const hist = () => { const H = lire('trajets', []); $('historique').hidden = !H.length; $('historique').querySelector('ul').replaceChildren(...H.slice(0, 10).map(h => { const li = el('li'), R = h.id && lire('rapports', []).find(r => r.id === h.id), c = R ? el('button', h.titre) : li; if (R) { c.onclick = () => montrerBilan(R, true); li.append(c); } else li.textContent = h.titre; c.append(el('small', h.detail)); return li; })); };
 hist();
 if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) $('installer').hidden = true;
+
+/* ---------- Thème ---------- */
+const COULEURS = { orange: ['Orange', '#ee4c25', '#e2451f', '#c93812', '#ff8a68'], bleu: ['Bleu', '#1f5fe0', '#2b66e2', '#1d55c9', '#8ab0ff'], vert: ['Vert', '#12804a', '#14844d', '#0f6e40', '#5fd39a'], violet: ['Violet', '#7a3ff2', '#7a45ea', '#6a30dc', '#b79bff'], rose: ['Rose', '#d42a78', '#cf2a75', '#b81f66', '#ff8fbd'], ardoise: ['Ardoise', '#3c4654', '#526078', '#3c4654', '#b4c2d9'] };
+const estSombre = () => reg.theme === 'sombre' || reg.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches;
+const teinte = () => COULEURS[reg.couleur][estSombre() ? 4 : 1]; // trait sur les plans
+function theme() {
+  if (!COULEURS[reg.couleur]) reg.couleur = 'orange'; if (!['auto', 'clair', 'sombre'].includes(reg.theme)) reg.theme = 'auto';
+  const [, a, b, c, d] = COULEURS[reg.couleur], css = `color-scheme:${{ auto: 'light dark', clair: 'light', sombre: 'dark' }[reg.theme]};--accent:light-dark(${a},${b});--lien:light-dark(${c},${d})`;
+  document.documentElement.style.cssText = css; ecrire('style', css); document.querySelector('meta[name=theme-color]').content = estSombre() ? b : a;
+  document.querySelectorAll('#theme button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === reg.theme)); document.querySelectorAll('#couleurs button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === reg.couleur));
+}
+const pastille = (v, t, f) => { const b = el('button', t); b.type = 'button'; b.dataset.v = v; b.onclick = () => { f(v); ecrire('reglages', reg); theme(); }; return b; };
+$('theme').append(...[['auto', 'Auto'], ['clair', 'Clair'], ['sombre', 'Sombre']].map(([v, t]) => pastille(v, t, x => { reg.theme = x; })));
+$('couleurs').append(...Object.entries(COULEURS).map(([v, C]) => { const b = pastille(v, '', x => { reg.couleur = x; }); b.setAttribute('aria-label', C[0]); b.title = C[0]; b.style.background = C[1]; return b; }));
+theme(); matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', theme);
 
 /* ---------- Voix du conducteur ---------- */
 let voixPrete = false;
@@ -78,6 +93,7 @@ function listerRues() {
   const inc = RU.fiches.filter(f => f.inconnu > .02).length;
   $('bilanRues').textContent = `${nombre(RU.fiches.length, 'rue')} dans la zone, dont ${RU.fiches.filter(f => f.regles.some(r => r.g === 'sens')).length} à sens unique, au moins en partie.`;
   if (!RU.balaye) { $('etatBalayage').textContent = !inc ? 'Toutes les limites de vitesse de cette zone sont connues.' : cle() ? `La limite de vitesse manque sur ${nombre(inc, 'rue')}, en tout ou en partie. TomTom peut en trouver une bonne part, sans que tu roules.` : `La limite de vitesse manque sur ${nombre(inc, 'rue')}, en tout ou en partie. Ajoute ta clé TomTom à l'accueil pour les chercher.`; $('balayer').hidden = !inc || !cle(); }
+  if (!RU.balaye && inc && !manquants(RU.fiches).length) { $('etatBalayage').textContent = `Recherche faite. TomTom ne connaît pas non plus la limite de ${nombre(inc, 'rue')}, en tout ou en partie.`; $('balayer').hidden = true; }
   $('listeRues').replaceChildren(...L.slice(0, RU.max).map(ligneRue)); $('plusRues').hidden = L.length <= RU.max;
   if (!L.length) { const li = document.createElement('li'); li.style.padding = '16px'; li.textContent = 'Aucune rue ne correspond.'; $('listeRues').append(li); }
 }
@@ -97,24 +113,35 @@ function ligneRue(f) {
 function planRue(c, f) {
   const k = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight, x = c.getContext('2d'); c.width = W * k; c.height = H * k; x.scale(k, k);
   const P = f.G.flatMap(i => G.t[i].p), xs = P.map(p => p[0]), ys = P.map(p => p[1]), a = Math.min(...xs), b = Math.max(...xs), m = Math.min(...ys), n = Math.max(...ys), e = Math.min((W - 50) / Math.max(150, b - a), (H - 50) / Math.max(120, n - m));
-  const X = p => W / 2 + (p[0] - (a + b) / 2) * e, Y = p => H / 2 - (p[1] - (m + n) / 2) * e, S = new Set(f.G), sombre = matchMedia('(prefers-color-scheme: dark)').matches, trace = i => G.t[i].p.forEach((p, j) => j ? x.lineTo(X(p), Y(p)) : x.moveTo(X(p), Y(p)));
+  const X = p => W / 2 + (p[0] - (a + b) / 2) * e, Y = p => H / 2 - (p[1] - (m + n) / 2) * e, S = new Set(f.G), sombre = estSombre(), trace = i => G.t[i].p.forEach((p, j) => j ? x.lineTo(X(p), Y(p)) : x.moveTo(X(p), Y(p)));
   x.lineCap = x.lineJoin = 'round'; x.lineWidth = Math.min(7, Math.max(2, 7 * e)); x.strokeStyle = sombre ? '#55555c' : '#c9c9d1'; x.beginPath(); G.t.forEach((t, i) => { if (!S.has(i) && Math.abs(X(t.p[0]) - W / 2) < W && Math.abs(Y(t.p[0]) - H / 2) < H * 1.5) trace(i); }); x.stroke();
-  x.lineWidth = 7; x.strokeStyle = sombre ? '#ff7a55' : '#ee4c25'; x.beginPath(); f.G.forEach(trace); x.stroke();
+  x.lineWidth = 7; x.strokeStyle = teinte(); x.beginPath(); f.G.forEach(trace); x.stroke();
   for (const i of f.G) { const t = G.t[i]; if (t.legal[0] === t.legal[1] || t.len * e < 16) continue; const d = 2 * i + (t.legal[0] ? 0 : 1), q = G.point(d, t.len / 2), w = G.cap(d, t.len * .4, t.len * .6) / 180 * Math.PI; x.save(); x.translate(X(q), Y(q)); x.rotate(w); x.beginPath(); x.moveTo(0, -10); x.lineTo(8, 7); x.lineTo(0, 3); x.lineTo(-8, 7); x.closePath(); x.fillStyle = sombre ? '#fff' : '#17171a'; x.fill(); x.lineWidth = 2; x.strokeStyle = sombre ? '#17171a' : '#fff'; x.stroke(); x.restore(); }
 }
-$('ouvrirRues').onclick = () => { montrer('rues'); releverRues(); };
-$('fermerRues').onclick = () => { if (RU.balaye) RU.balaye.stop = true; montrer('accueil'); };
-$('zoneRues').onchange = () => { if (RU.balaye) RU.balaye.stop = true; releverRues(); }; $('cherche').oninput = () => { RU.max = 60; listerRues(); }; $('plusRues').onclick = () => { RU.max += 100; listerRues(); };
-$('balayer').onclick = async () => {
-  if (RU.balaye) { RU.balaye.stop = true; return; }
-  const moi = RU.balaye = { stop: false }, e = $('etatBalayage'), T = new LimitesTomTom(G, cle(), { compteur, connues: limitesTT }); $('balayer').textContent = 'Arrêter'; $('avance').hidden = false; $('avance').value = 0; veille();
-  const avant = RU.fiches.filter(f => f.inconnu > .02).length; let pb = '';
-  try { await T.parcourir([...new Set(RU.fiches.flatMap(f => f.G))], (n, t) => { $('avance').value = t ? n / t : 1; e.textContent = `Parcours virtuel : ${n} tronçons de rue sur ${t}`; }, () => !moi.stop); }
+$('ouvrirRues').onclick = () => { montrer('rues'); if (RU.balaye) RU.balaye.suite = true; ouvrirZone(); };
+$('fermerRues').onclick = () => montrer('accueil');
+$('zoneRues').onchange = () => { if (RU.balaye) RU.balaye.stop = RU.balaye.suite = true; ouvrirZone(); }; $('cherche').oninput = () => { RU.max = 60; listerRues(); }; $('plusRues').onclick = () => { RU.max += 100; listerRues(); };
+$('balayer').onclick = () => { if (RU.balaye) RU.balaye.stop = true; else chercherLimites(); };
+// Recherche automatique : 90 demandes par jour et 1 800 par mois au plus, le reste est gardé pour la conduite
+const jour = () => new Date().toISOString().slice(0, 10);
+const autoFait = () => { const c = lire('tomtomJour', {}); return c.j === jour() ? c.n : 0; };
+function autoPermis(I) { const n = Math.ceil(I.length / 15); return reg.tomtomAuto && n > 0 && navigator.onLine !== false && autoFait() + n <= 90 && compteur.lire() + n <= 1800; }
+const manquants = F => [...new Set(F.flatMap(f => f.G))].filter(i => !G.t[i].vmax && !limitesTT.has(2 * i));
+async function chercherLimites(auto = false, F = RU.fiches) {
+  const I = manquants(F); if (RU.balaye || auto && !autoPermis(I)) return;
+  const moi = RU.balaye = { stop: false, manuel: !auto }, e = $('etatBalayage'), cpt = auto ? { lire: compteur.lire, plus() { compteur.plus(); ecrire('tomtomJour', { j: jour(), n: autoFait() + 1 }); } } : compteur, T = new LimitesTomTom(G, cle(), { compteur: cpt, connues: limitesTT });
+  $('balayer').hidden = false; $('balayer').textContent = 'Arrêter'; $('avance').hidden = false; $('avance').value = 0; if (!auto) veille(); let pb = '';
+  try { await T.parcourir(I, (n, t) => { $('avance').value = t ? n / t : 1; e.textContent = `${auto ? 'Recherche automatique' : 'Parcours virtuel'} : ${n} tronçons de rue sur ${t}`; }, () => !moi.stop); }
   catch (x) { pb = x.code === 'quota' ? ' Quota gratuit du mois atteint.' : x.code === 401 || x.code === 403 ? ' TomTom refuse la clé.' : x.code === 429 ? ' TomTom demande une pause, réessaie dans une minute.' : ' Interrompu' + (x.code ? ` (erreur ${x.code}).` : ', vérifie ta connexion.'); }
-  RU.balaye = null; $('avance').hidden = true; $('balayer').textContent = 'Chercher avec TomTom'; if (!$('conduite').hidden) return; try { verrou?.release(); } catch {}
-  const max = RU.max; releverRues(); RU.max = max; const ap = RU.fiches.filter(f => f.inconnu > .02).length;
-  e.textContent = `${moi.stop ? 'Parcours arrêté' : pb ? 'Parcours incomplet' : 'Parcours terminé'} : ${ap ? `il reste ${nombre(ap, 'rue')} sans limite complète` : 'toutes les limites sont connues'}.${pb}`; $('balayer').hidden = !ap;
-};
+  RU.balaye = null; $('avance').hidden = true; $('balayer').textContent = 'Chercher avec TomTom'; if (!auto && $('conduite').hidden) try { verrou?.release(); } catch {}
+  if ($('rues').hidden) return;
+  if (moi.suite) return ouvrirZone(); // la zone a changé pendant la recherche
+  const max = RU.max; releverRues(); RU.max = max; listerRues(); const ap = RU.fiches.filter(f => f.inconnu > .02).length;
+  e.textContent = `${moi.stop ? 'Recherche arrêtée' : pb ? 'Recherche incomplète' : 'Recherche terminée'} : ${ap ? `il reste ${nombre(ap, 'rue')} sans limite complète` : 'toutes les limites sont connues'}.${pb}`; $('balayer').hidden = !manquants(RU.fiches).length;
+}
+function ouvrirZone() { releverRues(); if (!RU.balaye) chercherLimites(true); }
+// Au lancement : la ville de Braine-le-Comte, une fois l'app affichée
+setTimeout(() => { if (!document.hidden && !RU.balaye) chercherLimites(true, Rues.relever(G, 2500, d => limitesTT.get(d) || 0)); }, 3000);
 
 /* ---------- Voix ---------- */
 const bouche = new Voix.Parole(); let dernier = '';
@@ -335,7 +362,7 @@ function franchirFeu(ev) {
 /* ---------- Écran allumé ---------- */
 let verrou = null;
 async function veille() { try { verrou = await navigator.wakeLock?.request('screen'); } catch {} }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && (K || RU.balaye || S && !S.ex.fini)) veille(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (K || RU.balaye?.manuel || S && !S.ex.fini)) veille(); });
 function arreter() {
   if (!S) return; clearInterval(S.minuterie); if (S.garde != null) navigator.geolocation.clearWatch(S.garde);
   S.micro?.fermer(); clearTimeout(S.finEcoute); etatMicro('');
@@ -419,13 +446,13 @@ function dessiner(T, L, E) {
   const c = $('plan'), k = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight, x = c.getContext('2d'); c.width = W * k; c.height = H * k; x.scale(k, k); if (!T.length) return;
   const xs = T.map(p => p[0]), ys = T.map(p => p[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2;
   const e = Math.min((W - 40) / Math.max(400, Math.max(...xs) - Math.min(...xs)), (H - 40) / Math.max(300, Math.max(...ys) - Math.min(...ys))), X = p => W / 2 + (p[0] - mx) * e, Y = p => H / 2 - (p[1] - my) * e;
-  const st = getComputedStyle(document.documentElement), sombre = matchMedia('(prefers-color-scheme: dark)').matches;
+  const sombre = estSombre();
   const ligne = P => { P.forEach((p, i) => i ? x.lineTo(X(p), Y(p)) : x.moveTo(X(p), Y(p))); };
   x.lineJoin = x.lineCap = 'round'; x.strokeStyle = sombre ? '#4a4a50' : '#d5d5dc'; x.lineWidth = Math.max(1.5, 7 * e); x.beginPath();
   for (const t of G.t) if (t.genre === 0 && X(t.p[0]) > -200 && X(t.p[0]) < W + 200 && Y(t.p[0]) > -200 && Y(t.p[0]) < H + 200) ligne(t.p); x.stroke();
-  x.strokeStyle = sombre ? '#ff7a55' : '#ee4c25'; x.lineWidth = 4; x.beginPath(); ligne(T); x.stroke();
+  x.strokeStyle = teinte(); x.lineWidth = 4; x.beginPath(); ligne(T); x.stroke();
   const pt = (p, f, r) => { x.beginPath(); x.arc(X(p), Y(p), r, 0, 7); x.fillStyle = f; x.fill(); x.lineWidth = 2; x.strokeStyle = '#fff'; x.stroke(); };
-  E.forEach(p => pt([p.x, p.y], sombre ? '#ff7a55' : '#ee4c25', 6)); L.forEach(f => f.xy && pt(f.xy, sombre ? '#fff' : '#17171a', 7));
+  E.forEach(p => pt([p.x, p.y], teinte(), 6)); L.forEach(f => f.xy && pt(f.xy, sombre ? '#fff' : '#17171a', 7));
 }
 $('demarrer').onclick = () => $('camera').checked ? calibrer() : demarrer(false); $('essai').onclick = () => demarrer(true);
 $('repeter').onclick = () => parler(dernier || "Continuez tout droit.", true);
