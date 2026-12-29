@@ -12,7 +12,7 @@ const PARCOURS = [
   { v: 'hasard', t: 'Au hasard', nom: 'Circuit au hasard', s: "Un des 8 circuits, tiré au sort comme à l'examen." },
   { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
 ];
-const reg = { parcours: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, ...lire('reglages', {}) };
+const reg = { parcours: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
 $('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
 for (const k of ['rayon', 'duree', 'pieges']) $(k).value = reg[k];
@@ -262,12 +262,37 @@ function majBande(v) { $('vit').firstElementChild.textContent = Math.round(v * 3
 const COUL = { rouge: '#ff2a2a', orange: '#ffab1a', vert: '#21e08a' };
 const vision = typeof MODELE === 'undefined' ? null : new Voir.Vision(MODELE);
 const toile = document.createElement('canvas'), pinceau = toile.getContext('2d', { willReadFrequently: true });
-const ouvrirCamera = () => navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+// Objectifs arrière du téléphone. k : grossissement par rapport à l'objectif normal (3 est une moyenne pour les téléobjectifs)
+const OBJECTIFS = { large: { nom: 'Grand angle', k: .5 }, normal: { nom: 'Normal', k: 1 }, tele: { nom: 'Télé', k: 3 } };
+const DEFINITIONS = { standard: ['Standard', 1920], haute: ['Haute', 3840] };
+const CAM = { type: 'normal', def: 'standard', ids: {}, defaut: {}, reel: {} }; // defaut : objectifs vus sombres ou flous pendant la comparaison ; reel : définition vraiment obtenue
+// Les caméras « double » ou « triple » changent d'objectif toutes seules : on les laisse de côté
+function genreObjectif(nom) {
+  const n = plat(nom); if (/front|avant|facetime|user|desk|bureau/.test(n)) return null; if (/dual|triple|double/.test(n)) return 'multiple';
+  return /ultra/.test(n) ? 'large' : /tele/.test(n) ? 'tele' : 'normal';
+}
+async function listerObjectifs() {
+  const ids = {}; for (const d of await navigator.mediaDevices.enumerateDevices()) { if (d.kind !== 'videoinput' || !d.deviceId) continue; const g = genreObjectif(d.label); if (g && g !== 'multiple') ids[g] ||= d.deviceId; } CAM.ids = ids;
+}
+const ouvrirCamera = (id, def = 'standard') => { const l = DEFINITIONS[def][1]; return navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(id ? { deviceId: { exact: id } } : { facingMode: { ideal: 'environment' } }), width: { ideal: l }, height: { ideal: l * 9 / 16 } } }); };
+const focale = (long, type) => long / 1.27 * OBJECTIFS[type].k; // en pixels, champ horizontal d'environ 65° pour l'objectif normal
+// Distance de lecture d'un panneau de 65 cm (28 pixels à l'analyse) et distance où il sort de l'image, à 4 m sur la droite
+function portee(type, def, o) {
+  const long = CAM.reel[type + def] || DEFINITIONS[def][1], W = o === 'paysage' ? long : long * 9 / 16, q = zone(W, o === 'paysage' ? long * 9 / 16 : long, type), f = focale(long, type);
+  return { loin: .65 * f * Math.min(1, 1300 / (W * q.w)) / 28, pres: 4 * f / Math.max(1, (q.x + q.w - .5) * W) };
+}
+// Réglage conseillé : le plus loin possible, sans perdre le panneau trop tôt ; à moins de 10 % d'écart, le plus simple
+function conseiller(o) {
+  let m = null; const T = ['normal', 'large', 'tele'].filter(t => CAM.ids[t] || t === 'normal' && !Object.keys(CAM.ids).length), bons = T.filter(t => !CAM.defaut[t]);
+  for (const type of bons.length ? bons : T) for (const def of ['standard', 'haute']) { const p = portee(type, def, o); if (p.pres <= 14 && (!m || p.loin > m.loin * 1.1)) m = { type, def, ...p }; }
+  return m || { type: T[0] || 'normal', def: 'standard', ...portee(T[0] || 'normal', 'standard', o) };
+}
 // Zone analysée, en fractions de l'image : centre x, bas du cadre y, zoom. Un réglage par orientation du téléphone.
 const ZONES = { paysage: { x: .56, y: .66, z: 1 }, portrait: { x: .5, y: .62, z: 1 } };
 const sensImage = (W, H) => W > H ? 'paysage' : 'portrait';
-function zone(W, H) {
-  const o = sensImage(W, H), c = { ...ZONES[o], ...lire('camera.' + o, {}) }, w = (o === 'paysage' ? .76 : 1) / c.z, h = (o === 'paysage' ? .6 : .4) / c.z;
+const cleZone = (o, type = CAM.type) => 'camera.' + o + (type === 'normal' ? '' : '.' + type);
+function zone(W, H, type) {
+  const o = sensImage(W, H), c = { ...ZONES[o], ...lire(cleZone(o, type), {}) }, w = (o === 'paysage' ? .76 : 1) / c.z, h = (o === 'paysage' ? .6 : .4) / c.z;
   return { x: Math.max(0, Math.min(1 - w, c.x - w / 2)), y: Math.max(0, Math.min(1 - h, c.y - h)), w, h, o, c };
 }
 function analyserImage(vid) {
@@ -292,30 +317,75 @@ let K = null;
 async function calibrer() {
   erreur(''); majReglages(); let flux; $('demarrer').disabled = true;
   try { if (!vision) throw 0; flux = await ouvrirCamera(); } catch { reg.camera = false; $('camera').checked = false; ecrire('reglages', reg); erreur("La caméra n'est pas accessible. Autorise-la dans Réglages, Safari, Appareil photo, ou démarre sans elle."); return; } finally { $('demarrer').disabled = false; }
-  const moi = K = { flux, vus: 0 }, vid = $('vue').querySelector('video'); montrer('calibrage'); vid.srcObject = flux; veille(); await vid.play().catch(() => {}); placer();
+  const moi = K = { flux, vus: 0 }, vid = $('vue').querySelector('video'); CAM.type = 'normal'; CAM.def = 'standard'; CAM.defaut = {}; CAM.reel = {}; montrer('calibrage'); $('conseil').textContent = ''; vid.srcObject = flux; veille(); await vid.play().catch(() => {});
+  await listerObjectifs().catch(() => {}); if (K !== moi) return; await reglerCamera(); if (K !== moi) return; placer();
   const boucle = () => {
     if (K !== moi) return;
-    if (vid.videoWidth && !document.hidden) { placer(); controler(analyserImage(vid)); }
+    if (vid.videoWidth && !document.hidden) { const q = placer(), sens = q.o + q.c.z + CAM.type; controler(analyserImage(vid)); if (!moi.occupe && moi.sens !== sens) { moi.sens = sens; optionsCamera(); } }
     setTimeout(boucle, 300);
   };
   boucle();
 }
+// Applique l'objectif et la définition choisis, ou conseillés en mode automatique
+async function reglerCamera() {
+  const moi = K, vid = $('vue').querySelector('video'); if (!moi || moi.occupe) return; moi.occupe = true;
+  for (let i = 0; i < 3; i++) { // on recommence si l'objectif refuse la définition demandée ou ne s'ouvre pas
+    const o = sensImage(vid.videoWidth || innerWidth, vid.videoHeight || innerHeight), c = conseiller(o), type = CAM.ids[reg.objectif] && CAM.defaut[reg.objectif] !== 'indisponible' ? reg.objectif : c.type, def = reg.definition === 'auto' ? type === c.type ? c.def : portee(type, 'haute', o).loin > portee(type, 'standard', o).loin * 1.1 ? 'haute' : 'standard' : reg.definition;
+    if (CAM.type === type && CAM.def === def && i) break; if (await basculer(type, def)) continue; if (K !== moi) return; CAM.defaut[type] = 'indisponible';
+  }
+  moi.occupe = false; if (K === moi) optionsCamera();
+}
+async function basculer(type, def) {
+  const moi = K, vid = $('vue').querySelector('video'), id = CAM.ids[type], actuel = moi.flux.getVideoTracks()[0]; if (actuel?.readyState === 'live' && (!id || actuel.getSettings?.().deviceId === id) && CAM.def === def) { CAM.type = type; return true; }
+  moi.flux.getTracks().forEach(t => t.stop()); let f, ok = true; // un seul objectif à la fois sur iPhone
+  try { f = await ouvrirCamera(id, def); CAM.type = type; CAM.def = def; } catch { ok = false; try { f = await ouvrirCamera(); CAM.type = 'normal'; CAM.def = 'standard'; } catch { if (K === moi) { quitterCalibrage(false); montrer('accueil'); erreur("La caméra s'est arrêtée. Relance le trajet, ou coupe la caméra."); } return false; } }
+  if (K !== moi) { f.getTracks().forEach(t => t.stop()); return false; } moi.flux = f; vid.srcObject = f; await vid.play().catch(() => {}); if (ok && vid.videoWidth) CAM.reel[type + def] = Math.max(vid.videoWidth, vid.videoHeight); return ok;
+}
+function optionsCamera() {
+  const v = $('vue').querySelector('video'), o = sensImage(v.videoWidth || innerWidth, v.videoHeight || innerHeight), c = conseiller(o), T = ['large', 'normal', 'tele'].filter(t => CAM.ids[t]), m = x => Math.round(x), libre = !K?.occupe;
+  const groupe = (id, L) => $(id).replaceChildren(...L.map(([t, on, bon, f]) => { const b = el('button', t); b.type = 'button'; b.disabled = !libre; b.setAttribute('aria-pressed', on); if (bon) b.append(el('small', 'Conseillé')); b.onclick = f; return b; }));
+  const choix = (k, x) => () => { reg[k] = x; ecrire('reglages', reg); reglerCamera(); };
+  $('blocObjectif').hidden = T.length < 2; groupe('objectif', T.map(t => [OBJECTIFS[t].nom, CAM.type === t, c.type === t, choix('objectif', t)]));
+  groupe('definition', Object.entries(DEFINITIONS).map(([d, D]) => [D[0], CAM.def === d, c.type === CAM.type && c.def === d, choix('definition', d)]));
+  const p = portee(CAM.type, CAM.def, o), ici = CAM.type === c.type && CAM.def === c.def, L = [];
+  if (ici) L.push(`Ce réglage convient le mieux : un panneau devrait être lisible à environ ${m(p.loin)} m.`);
+  else if (p.pres > 14) L.push(`Ce téléobjectif voit loin, mais il perd les panneaux de côté environ ${m(p.pres)} m avant toi. Mieux vaut : ${OBJECTIFS[c.type].nom.toLowerCase()}, définition ${DEFINITIONS[c.def][0].toLowerCase()}.`);
+  else L.push(`Ici, un panneau devrait être lisible à environ ${m(p.loin)} m, contre ${m(c.loin)} m avec le réglage conseillé : ${OBJECTIFS[c.type].nom.toLowerCase()}, définition ${DEFINITIONS[c.def][0].toLowerCase()}.`);
+  if (ici && CAM.ids.large && !CAM.defaut.large && c.type !== 'large') L.push(`En grand angle, ce serait environ ${m(portee('large', CAM.def, o).loin)} m.`);
+  for (const t of T) if (CAM.defaut[t]) L.push(`${OBJECTIFS[t].nom} : ${CAM.defaut[t]}.`);
+  if (T.length < 2) L.push("Ton téléphone ne propose qu'un objectif à l'app."); if (CAM.def === 'haute' && CAM.reel[CAM.type + 'haute'] <= 1920) L.push('Cet objectif ne donne pas la haute définition.'); else if (CAM.def === 'haute') L.push('La haute définition chauffe et vide plus vite la batterie.');
+  $('conseil').textContent = L.join(' '); $('calConseil').hidden = ici; $('comparer').hidden = T.length < 2; $('comparer').disabled = $('calConseil').disabled = $('calOk').disabled = !libre;
+}
+$('calConseil').onclick = () => { reg.objectif = reg.definition = 'auto'; ecrire('reglages', reg); reglerCamera(); };
+// Essaie chaque objectif quelques instants : la voiture ou le support peut en cacher un
+$('comparer').onclick = async () => {
+  const moi = K, vid = $('vue').querySelector('video'); if (!moi || moi.occupe) return; moi.occupe = true; CAM.defaut = {}; optionsCamera(); const D = {};
+  for (const t of ['large', 'normal', 'tele']) {
+    if (!CAM.ids[t]) continue; $('conseil').textContent = `Essai : ${OBJECTIFS[t].nom.toLowerCase()}…`; const ok = await basculer(t, 'standard'); if (K !== moi) return; if (!ok) { D[t] = 'indisponible'; continue; }
+    let e = ''; for (let i = 0; i < 4; i++) { await new Promise(r => setTimeout(r, 450)); if (K !== moi) return; if (vid.videoWidth) { const a = analyserImage(vid), x = qualite(a.px, a.L, a.l); e = x.sombre ? 'image trop sombre' : x.eblouie ? 'image éblouie' : x.floue ? 'image floue' : ''; } } // la dernière mesure compte, le temps de faire le point
+    if (e) D[t] = e;
+  }
+  CAM.defaut = D; reg.objectif = reg.definition = 'auto'; ecrire('reglages', reg); moi.occupe = false; await reglerCamera();
+};
 function placer() {
   const v = $('vue').querySelector('video'); if (!v.videoWidth) return; const q = zone(v.videoWidth, v.videoHeight), s = $('cadre').style;
   s.left = q.x * 100 + '%'; s.top = q.y * 100 + '%'; s.width = q.w * 100 + '%'; s.height = q.h * 100 + '%'; if (document.activeElement !== $('zoom')) $('zoom').value = q.c.z; return q;
 }
 function regler(f) {
   const v = $('vue').querySelector('video'); if (!v.videoWidth) return; const q = zone(v.videoWidth, v.videoHeight), c = f({ x: q.x + q.w / 2, y: q.y + q.h, z: q.c.z });
-  ecrire('camera.' + q.o, c); placer();
+  ecrire(cleZone(q.o), c); placer();
 }
 function dire(nom, etat, texte) { const l = document.querySelector(`[data-c=${nom}]`); l.className = etat; if (l.textContent !== texte) l.textContent = texte; }
-function controler({ px, L, l, q, r }) {
-  // luminosité moyenne et netteté (écarts entre pixels voisins)
+// Luminosité moyenne et netteté (écarts entre pixels voisins)
+function qualite(px, L, l) {
   let m = 0, d = 0, n = 0, brule = 0;
   for (let y = 2; y < l - 2; y += 4) for (let x = 2; x < L - 2; x += 4) { const k = (y * L + x) * 4, g = px[k + 1]; m += g; if (g > 250) brule++; const e = 4 * g - px[k - 3] - px[k + 5] - px[k - L * 4 + 1] - px[k + L * 4 + 1]; d += e * e; n++; }
-  m /= n; d /= n;
-  if (m < 35) dire('lum', 'non', 'Image trop sombre'); else if (m > 215 || brule / n > .45) dire('lum', 'non', 'Image éblouie, change un peu l\'angle'); else dire('lum', 'ok', 'Bonne luminosité');
-  if (d < 12) dire('net', 'non', 'Image floue, nettoie l\'objectif ou le pare-brise'); else dire('net', 'ok', 'Image nette');
+  m /= n; d /= n; return { sombre: m < 35, eblouie: m > 215 || brule / n > .45, floue: d < 12 };
+}
+function controler({ px, L, l, q, r }) {
+  const x = qualite(px, L, l);
+  if (x.sombre) dire('lum', 'non', 'Image trop sombre'); else if (x.eblouie) dire('lum', 'non', 'Image éblouie, change un peu l\'angle'); else dire('lum', 'ok', 'Bonne luminosité');
+  if (x.floue) dire('net', 'non', 'Image floue, nettoie l\'objectif ou le pare-brise'); else dire('net', 'ok', 'Image nette');
   const T = [...r.feux.map(f => ({ ...f, w: f.t * 2, h: f.t * 2, nom: 'Feu ' + f.classe })), ...r.panneaux.map(p => ({ ...p, nom: p.classe === 'stop' ? 'Stop' : p.classe === 'sens' ? 'Sens interdit' : p.classe + ' km/h' }))];
   $('reperes').replaceChildren(...T.map(f => { const b = document.createElement('b'), s = document.createElement('span'); b.style.cssText = `left:${(q.x + (f.x - f.w / 2) / L * q.w) * 100}%;top:${(q.y + (f.y - f.h / 2) / l * q.h) * 100}%;width:${f.w / L * q.w * 100}%;height:${f.h / l * q.h * 100}%`; s.textContent = f.nom; b.append(s); return b; }));
   if (T.length) K.vu = { t: Date.now(), nom: T[0].nom };
@@ -330,7 +400,7 @@ function controler({ px, L, l, q, r }) {
 }
 // le zoom garde le centre du cadre en place
 $('zoom').oninput = () => regler(p => { const z = +$('zoom').value, v = $('vue').querySelector('video'), h = sensImage(v.videoWidth, v.videoHeight) === 'paysage' ? .6 : .4; return { x: p.x, y: p.y - h / p.z / 2 + h / z / 2, z }; });
-$('calReset').onclick = () => { const v = $('vue').querySelector('video'); if (v.videoWidth) { const o = sensImage(v.videoWidth, v.videoHeight); ecrire('camera.' + o, ZONES[o]); $('zoom').blur(); placer(); } };
+$('calReset').onclick = () => { const v = $('vue').querySelector('video'); if (v.videoWidth) { const o = sensImage(v.videoWidth, v.videoHeight); ecrire(cleZone(o), ZONES[o]); $('zoom').blur(); placer(); } };
 const quitterCalibrage = garder => { const f = K?.flux; K = null; $('vue').querySelector('video').srcObject = null; if (!garder) f?.getTracks().forEach(t => t.stop()); return garder ? f : null; };
 $('calOk').onclick = () => demarrer(false, quitterCalibrage(true));
 $('calSans').onclick = () => { quitterCalibrage(false); demarrer(false); };
@@ -346,7 +416,7 @@ function voir(r, W, pt, q) {
   // Panneau : même valeur lue au moins deux fois en deux secondes
   const V = r.panneaux.filter(p => p.classe > 0), I = r.panneaux.filter(p => p.classe === 'sens'); if (r.panneaux.some(p => p.classe === 'stop')) { if (S.stopVu && t - S.stopVu < 2000 && S.ex.cur && S.t) S.obs.stopVu(S.ex.cur, S.t); S.stopVu = t; }
   if (I.length) { // distance d'après la taille (panneau d'environ 65 cm), écart d'après la place dans l'image
-    if (S.sensVu && t - S.sensVu < 2000 && S.ex.cur && S.t) { const f = W / (q.w * (q.o === 'paysage' ? 1.27 : .73)), axe = (.5 - q.x) / q.w * W, L = I.map(p => ({ dist: .65 * f / p.t, cote: .65 * (p.x - axe) / p.t })).sort((a, b) => Math.abs(a.cote) - Math.abs(b.cote))[0]; S.obs.sensVu(S.ex.cur, S.t, L.dist, L.cote); }
+    if (S.sensVu && t - S.sensVu < 2000 && S.ex.cur && S.t) { const f = W / (q.w * (q.o === 'paysage' ? 1.27 : .73)) * OBJECTIFS[CAM.type].k, axe = (.5 - q.x) / q.w * W, L = I.map(p => ({ dist: .65 * f / p.t, cote: .65 * (p.x - axe) / p.t })).sort((a, b) => Math.abs(a.cote) - Math.abs(b.cote))[0]; S.obs.sensVu(S.ex.cur, S.t, L.dist, L.cote); }
     S.sensVu = t;
   }
   for (const p of V) S.votes.push({ t, v: +p.classe }); S.votes = S.votes.filter(x => t - x.t < 2000);

@@ -103,3 +103,5 @@ button.retour{padding:0;color:var(--lien);margin:-10px 0 4px;text-align:left}
 .choix{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.choix button{min-height:50px;border-radius:25px;padding:0 6px;background:var(--creux);color:var(--encre);font-size:17px;font-weight:700}.choix [aria-pressed=true]{background:var(--accent);color:#fff}#etatParole{margin:8px 0 0}#etatParole:empty{display:none}
 
 #couleurs{display:flex;justify-content:space-between;margin-top:16px}#couleurs button{width:44px;height:44px;min-height:44px;border-radius:50%;padding:0}#couleurs [aria-pressed=true]{box-shadow:0 0 0 3px var(--carte),0 0 0 6px var(--encre)}
+
+h3{font-size:16px;margin:16px 0 8px;font-weight:600}button.creux{background:var(--creux);min-height:52px}#calibrage .choix button{line-height:1.2;font-size:16px}#calibrage .choix small{display:block;font-size:13px;font-weight:600}#definition{grid-template-columns:1fr 1fr!important}button:disabled{opacity:.5}
