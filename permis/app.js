@@ -12,15 +12,15 @@ const PARCOURS = [
   { v: 'hasard', t: 'Au hasard', nom: 'Circuit au hasard', s: "Un des 8 circuits, tiré au sort comme à l'examen." },
   { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
 ];
-const reg = { parcours: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
+const reg = { parcours: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, montrerLimite: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
 $('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
 for (const k of ['rayon', 'duree', 'pieges']) $(k).value = reg[k];
-for (const k of ['alerteVitesse', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
+for (const k of ['alerteVitesse', 'montrerLimite', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
 const majReglages = () => {
   reg.parcours = document.querySelector('[name=parcours]:checked').value;
   for (const k of ['rayon', 'duree', 'pieges']) reg[k] = $(k).value;
-  for (const k of ['alerteVitesse', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
+  for (const k of ['alerteVitesse', 'montrerLimite', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
   $('libre').hidden = reg.parcours !== 'libre'; $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
 };
 $('accueil').addEventListener('change', majReglages); majReglages();
@@ -249,15 +249,15 @@ function limite() {
 }
 function vitesse(v, p) {
   const kmh = v * 3.6, l = limite(), trop = l.v && kmh > l.v + 5 && S.ex.cur && S.ex.nbc >= 3 && S.t - (S.ex.depuis || 0) > 3000;
-  $('conduite').classList.toggle('vite', !!trop);
+  $('conduite').classList.toggle('vite', !!trop && reg.montrerLimite); // limite masquée : le rouge immédiat la ferait deviner
   if (trop) {
     if (!S.exces) S.exces = { t: S.t, max: 0, lim: l.v, source: l.source, rue: S.ex.rue, xy: S.ex.trace.at(-1), dit: false };
     S.exces.max = Math.max(S.exces.max, kmh);
-    if (!S.exces.dit && S.t - S.exces.t >= 3000) { S.exces.dit = true; if (reg.alerteVitesse && S.t - S.derniereVit > 15000) { S.derniereVit = S.t; parler(`Attention, ${l.v}.`); } }
+    if (!S.exces.dit && S.t - S.exces.t >= 3000) { S.exces.dit = true; if (reg.alerteVitesse && S.t - S.derniereVit > 15000) { S.derniereVit = S.t; parler(reg.montrerLimite ? `Attention, ${l.v}.` : 'Attention à votre vitesse.'); } }
   } else if (S.exces) cloreExces();
 }
 function cloreExces() { const e = S.exces; S.exces = null; if (e && S.t - e.t >= 3000) S.faits.push({ g: 'vitesse', t: `${Math.round(e.max)} km/h pour ${e.lim}`, d: `${e.rue || 'Rue sans nom'}, limite selon ${e.source}`, xy: e.xy, plus: e.max - e.lim, tt: e.source === 'TomTom' }); }
-function majBande(v) { $('vit').firstElementChild.textContent = Math.round(v * 3.6); const l = S && S.ex.cur ? limite().v : 0; $('lim').firstElementChild.textContent = l || '?'; $('lim').classList.toggle('inconnue', !l); }
+function majBande(v) { $('carteLim').hidden = !reg.montrerLimite; $('vit').firstElementChild.textContent = Math.round(v * 3.6); const l = S && S.ex.cur ? limite().v : 0; $('lim').firstElementChild.textContent = l || '?'; $('lim').classList.toggle('inconnue', !l); }
 
 /* ---------- Caméra ---------- */
 const COUL = { rouge: '#ff2a2a', orange: '#ffab1a', vert: '#21e08a' };
