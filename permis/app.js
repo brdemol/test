@@ -233,7 +233,7 @@ function evenement(ev) {
 // « Je ne peux pas, c'est interdit » : dit au micro ou touché à l'écran
 function refuser(touche) {
   if (!S || S.ex.fini || S.t == null) return; const vu = !!S.obs.sensLuT && S.t - S.obs.sensLuT < 15000, r = S.ex.justifier(S.t, vu);
-  if (r && !r.juste) S.faits.push({ g: 'refus', t: 'Ordre refusé, rue autorisée selon la carte', d: `${r.rue || 'Rue sans nom'}, à vérifier sur place`, xy: r.xy });
+  if (r && !r.juste && !r.insiste) S.faits.push({ g: 'refus', t: 'Ordre refusé, rue autorisée selon la carte', d: `${r.rue || 'Rue sans nom'}, à vérifier sur place`, xy: r.xy });
   if (!r && touche) { $('info').textContent = "Pas d'ordre à refuser pour l'instant"; clearTimeout(S.finInfo); const moi = S; S.finInfo = setTimeout(() => { if (S === moi && $('info').textContent.startsWith("Pas d'ordre")) $('info').textContent = ''; }, 4000); }
 }
 function etatMicro(e) { $('micEtat').textContent = e === 'ecoute' ? 'Je vous écoute' : e === 'charge' ? 'Le micro se prépare…' : e === 'bloque' ? 'Micro indisponible, utilisez le bouton' : ''; }

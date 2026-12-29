@@ -261,7 +261,7 @@ class Examinateur {
     const min = Math.min(attendre, ...L.map(o => o.cout));
     // plus une étape dure, plus on va droit au but
     const tau = this.retour ? 60 : 30 + 270 * Math.exp(-(t - this.depuisCible) / 180000), nouv = o => 1 / (1 + (this.passages.get(o.vers >> 1) || 0)) ** 1.5;
-    const pieges = this.retour ? [] : L.filter(o => o.piege && !o.double && o.n <= 2 && o.cout < min + 200 + 2 * tau && t - (this.passages.get('p' + (o.vers >> 1)) ?? -1e9) > 600000);
+    const pieges = this.retour || this.sansPiege ? [] : L.filter(o => o.piege && !o.double && o.n <= 2 && o.cout < min + 200 + 2 * tau && t - (this.passages.get('p' + (o.vers >> 1)) ?? -1e9) > 600000);
     let choix = null;
     if (pieges.length && this.alea() < this.o.pieges) choix = pieges[Math.floor(this.alea() * pieges.length)];
     else {
@@ -271,7 +271,7 @@ class Examinateur {
     }
     if (!choix) { this.attente = d; return; } // on laisse rouler jusqu'à la rue suivante
     if (choix.piege) this.passages.set('p' + (choix.vers >> 1), t);
-    this.stats.ordres++; if (choix.piege) this.stats.pieges++;
+    this.sansPiege = false; this.stats.ordres++; if (choix.piege) this.stats.pieges++;
     this.ordre = { ...choix, t, rappel: choix.dist < Math.max(50, v * 5), atteint: false };
     this.dire('ordre', this.phrase(choix), t, choix);
   }
@@ -340,23 +340,28 @@ class Examinateur {
       return;
     }
     const arrive = g.debut(d) === g.fin(o.chemin.at(-1)) || (o.reste ?? 99) < 25;
-    if (o.piege && arrive) { if (!loin) return; this.stats.evites++; this.dernierEvite = { t, rue: g.e(o.vers).nom }; noter('evite'); clore('evite'); }
+    if (o.piege && arrive) { if (!loin) return; this.stats.evites++; this.dernierEvite = { t, rue: g.e(o.vers).nom }; noter('evite'); clore('evite'); this.sansPiege = true; this.dire('reponse', "Bien vu, c'était interdit.", t); }
     else { if (!o.piege) this.stats.manques++; else this.stats.pieges--; clore('autre'); }
   }
   // Le conducteur dit qu'il ne peut pas suivre l'ordre. vu : la caméra vient de lire un sens interdit
   justifier(t, vu = false) {
     const g = this.g, o = this.ordre;
     if (!o) { // dit juste après avoir dépassé la rue
-      const e = this.dernierEvite; if (!e || t - e.t > 10000 || e.dit) return null; e.dit = true; this.stats.justifies++; this.dire('reponse', 'Exact, bien vu.', t); return { juste: true, rue: e.rue };
+      const e = this.dernierEvite; if (!e || t - e.t > 10000 || e.dit) return null; e.dit = true; this.stats.justifies++; return { juste: true, rue: e.rue };
     }
     if (this.cur && g.e(this.cur.d).rond) return null; // déjà dans le rond-point : on garde la sortie annoncée
-    const rue = g.e(o.vers).nom, [x, y] = g.point(o.vers, 0), juste = !!o.piege || vu; this.ordre = null; this.attente = null;
+    const rue = g.e(o.vers).nom, [x, y] = g.point(o.vers, 0), juste = !!o.piege || vu, k = this.cur ? o.chemin.indexOf(this.cur.d) : -1;
+    // Refus injustifié : corriger et redonner le même ordre, s'il reste le temps de le suivre calmement. Si le conducteur insiste, un panneau peut contredire la carte : on change de direction.
+    if (!juste && !o.corrige && k >= 0 && (o.type === 'R' || k === 0) && (o.reste ?? o.dist) > Math.max(60, this.cur.vitesse * 7)) {
+      o.corrige = true; this.dire('reponse', "Non, selon ma carte, c'est autorisé.", t); this.dire('ordre', this.phrase(o), t, o); return { juste, rue, xy: [Math.round(x), Math.round(y)] };
+    }
+    this.ordre = null; this.attente = null;
     if (o.piege) { this.stats.evites++; this.points.push({ genre: 'evite', x: Math.round(x), y: Math.round(y), rue, virage: o.piege === 2 }); }
     this.refuses.set(o.vers, t);
-    if (juste) this.stats.justifies++;
+    if (juste) { this.stats.justifies++; this.sansPiege = true; }
     this.emettre({ genre: 'resolu', resultat: 'justifie', piege: o.piege, texte: '', t });
-    this.dire('reponse', o.piege ? 'Exact, bien vu. Continuez, je vous donne une autre direction.' : vu ? "D'accord. Continuez, je vous donne une autre direction." : "Selon ma carte, cette rue est autorisée. Continuez, je vous donne une autre direction.", t);
-    return { juste, rue, xy: [Math.round(x), Math.round(y)] };
+    this.dire('reponse', o.piege ? 'Exact, bien vu. Continuez, je vous donne une autre direction.' : vu ? 'Exact, bien vu. Continuez, je vous donne une autre direction.' : o.corrige ? "D'accord. Continuez, je vous donne une autre direction." : "Non, selon ma carte, c'est autorisé. Continuez, je vous donne une autre direction.", t);
+    return { juste, insiste: !!o.corrige, rue, xy: [Math.round(x), Math.round(y)] };
   }
   // Alerte si la voiture roule réellement à contresens
   sensInterdit(m, t) {
