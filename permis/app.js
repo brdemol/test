@@ -12,16 +12,16 @@ const PARCOURS = [
   { v: 'hasard', t: 'Au hasard', nom: 'Circuit au hasard', s: "Un des 8 circuits, tiré au sort comme à l'examen." },
   { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
 ];
-const reg = { parcours: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, montrerLimite: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
+const reg = { parcours: 'hasard', parCentre: false, rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, montrerLimite: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
 $('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
 for (const k of ['rayon', 'duree', 'pieges']) $(k).value = reg[k];
-for (const k of ['alerteVitesse', 'montrerLimite', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
+for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
 const majReglages = () => {
   reg.parcours = document.querySelector('[name=parcours]:checked').value;
   for (const k of ['rayon', 'duree', 'pieges']) reg[k] = $(k).value;
-  for (const k of ['alerteVitesse', 'montrerLimite', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
-  $('libre').hidden = reg.parcours !== 'libre'; $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
+  for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
+  $('libre').hidden = reg.parcours !== 'libre'; $('blocCentre').hidden = reg.parcours === 'libre'; $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
 };
 $('accueil').addEventListener('change', majReglages); majReglages();
 const montrer = id => { for (const m of ['accueil', 'rues', 'calibrage', 'conduite', 'bilan']) $(m).hidden = m !== id; scrollTo(0, 0); };
@@ -175,7 +175,7 @@ async function demarrer(simu, flux) {
   const libre = reg.parcours === 'libre', c = libre ? 0 : reg.parcours === 'hasard' ? 1 + Math.floor(Math.random() * 8) : +reg.parcours;
   S = { simu, c, hasard: reg.parcours === 'hasard', faits: [], t0: null, derniereVit: 0, exces: null, couleurs: [], limCam: null, votes: [], positions: 0, feuxVus: 0 };
   S.obs = new Examen.Observateur(G, f => { if (S) S.faits.push(f); }, { appris: lire('stops', []).filter(q => q.n >= 2).map(q => [q.x, q.y]), apprendre: retenirStop });
-  S.ex = new Examinateur(G, { circuit: c, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
+  S.ex = new Examinateur(G, { circuit: c, centre: reg.parCentre, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
   if (!simu && reg.micro && voixPrete) { const moi = S; S.micro = new Micro.Ecoute({ quand: () => { if (S === moi) refuser(); }, parle: () => bouche.parle, etat: e => { if (S === moi) etatMicro(e); } }); S.micro.ouvrir(); }
   else etatMicro('');
   if (cle()) S.tomtom = new LimitesTomTom(G, cle(), { compteur, connues: limitesTT, etat: x => { if (S) S.etatTT = x; } });
@@ -211,7 +211,7 @@ function recevoir(p) {
   if (cur && S.tomtom && S.ex.nbc >= 2) S.tomtom.suivre(cur.d);
   const v = cur ? cur.vitesse : Math.max(0, p.vitesse || 0); S.v = v; vitesse(v, p); majBande(v);
   const m = Math.floor((p.t - S.t0) / 60000); $('chrono').textContent = m + ' min';
-  $('etapes').textContent = S.ex.retour ? (S.c ? "Retour au centre d'examen" : 'Retour au départ') : S.c ? `Point ${S.ex.etape + 1} sur 3` : 'Balade libre';
+  $('etapes').textContent = S.ex.retour ? (S.c ? "Retour au centre d'examen" : 'Retour au départ') : S.ex.approche ? "Vers le centre d'examen" : S.c ? `Point ${S.ex.etape + 1} sur 3` : 'Balade libre';
   if (S.simu) $('info').textContent = S.ex.rue || '';
 }
 function evenement(ev) {
@@ -220,6 +220,7 @@ function evenement(ev) {
     if (ev.genre === 'ordre') { dernier = ev.texte; el.classList.remove('danger'); afficher(ev.fleche === 'R' ? rond(ev.n) : FL[ev.fleche], ev.texte, ''); }
     parler(ev.texte); S.attendVoix = Date.now() + 6000; if (ev.genre === 'ordre') attendreRefus(true); // après chaque ordre, quel qu'il soit : ni le bouton ni le micro ne doivent trahir les pièges
   } else if (ev.genre === 'reponse') { dernier = ev.texte; afficher(null, ev.texte, ''); parler(ev.texte, true); }
+  else if (ev.genre === 'approche' || ev.genre === 'centre') { if (!S.ex.ordre) { dernier = ev.texte; afficher(null, ev.texte, ''); } parler(ev.texte); }
   else if (ev.genre === 'demi') { dernier = ev.texte; afficher(FL.U, ev.texte, ''); parler(ev.texte); }
   else if (ev.genre === 'impasse') { dernier = ev.texte; afficher(null, ev.texte, ''); parler(ev.texte); }
   else if (ev.genre === 'danger') { el.classList.add('danger'); afficher(FL.X, ev.texte, ''); parler(ev.texte, true); setTimeout(() => el.classList.remove('danger'), 9000); }
