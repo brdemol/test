@@ -1,0 +1,2 @@
+sherpa.js, sherpa-asr.js, sherpa.wasm : sherpa-onnx (k2-fsa), licence Apache 2.0, https://github.com/k2-fsa/sherpa-onnx
+encoder.onnx, decoder.onnx, joiner.onnx, tokens.txt : modèle français Kroko-ASR (Banafo), licence CC BY-SA, https://huggingface.co/Banafo/Kroko-ASR
