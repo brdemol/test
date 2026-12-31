@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>GPS d'examen – Braine-le-Comte</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ee4c25">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GPS examen">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" href="icone-180.png">
+<link rel="stylesheet" href="style.css">
+<script>try{document.documentElement.style.cssText=JSON.parse(localStorage["permis.style"])}catch(e){}</script>
+</head>
+<body>
+<main id="accueil">
+  <h1>Examen pratique</h1>
+  <p class="lieu">Braine-le-Comte</p>
+  <section class="carte">
+    <h2>Circuit</h2>
+    <div id="parcours" role="radiogroup" aria-label="Circuit"></div>
+    <p id="detail" aria-live="polite"></p>
+    <div id="tubize" class="ligne" hidden>
+      <label for="depart">Départ<select id="depart"><option value="tubize" selected>Tubize</option><option value="domicile">Mon domicile</option></select></label>
+      <div id="blocDomicile" hidden>
+        <p id="etatDomicile" class="aide" role="status"></p>
+        <div id="saisieDomicile"><label for="adresse">Adresse<input id="adresse" type="text" autocomplete="street-address" placeholder="Rue, numéro, commune"></label>
+          <div class="duo"><button id="trouver" class="second">Enregistrer</button><button id="ici" class="second">Je suis chez moi</button></div>
+          <div id="trouvees" class="choix"></div></div>
+        <button id="oublier" class="lien" hidden>Changer d'adresse</button>
+        <p class="aide">Ton adresse reste sur ce téléphone. Elle n'est ni publiée ni envoyée, et TomTom n'est pas interrogé à moins de 400 m de chez toi.</p>
+      </div>
+      <label for="itineraire">Itinéraire<select id="itineraire"><option value="villages" selected>Les 6 villages, environ 70 min</option><option value="quelques">2 ou 3 villages au hasard</option><option value="direct">Le plus direct</option><option value="hennuyeres">Par Hennuyères</option><option value="ronquieres">Par Virginal et Ronquières</option><option value="rebecq">Par Quenast et Rebecq</option></select></label>
+    </div>
+    <div id="libre" class="ligne" hidden>
+      <label for="rayon">Zone<select id="rayon"><option value="2000">Ville</option><option value="5000" selected>Ville et villages</option><option value="8500">Jusqu'à 8 km</option></select></label>
+      <label for="duree">Durée<select id="duree"><option value="20">20 min</option><option value="30" selected>30 min</option><option value="45">45 min</option><option value="60">1 h</option></select></label>
+    </div>
+  </section>
+  <section class="carte liste">
+    <label id="blocCentre" class="reglage" for="parCentre"><span>Passer d'abord par le centre d'examen<small>Si tu démarres ailleurs, l'app t'y guide avant de commencer le circuit.</small></span><input type="checkbox" role="switch" id="parCentre"></label>
+    <label class="reglage" for="pieges"><span>Pièges<small>Ordres vers une rue interdite</small></span><select id="pieges"><option value="0">Aucun</option><option value="0.25">Rares</option><option value="0.5" selected>Normaux</option><option value="0.85">Fréquents</option></select></label>
+    <label class="reglage" for="alerteVitesse"><span>Alerte de vitesse<small>À voix haute</small></span><input type="checkbox" role="switch" id="alerteVitesse" checked></label>
+    <label class="reglage" for="montrerLimite"><span>Afficher la limite de vitesse<small>Coupe-la pour devoir lire les panneaux toi-même. Tes excès restent dans le compte rendu.</small></span><input type="checkbox" role="switch" id="montrerLimite" checked></label>
+    <label class="reglage" for="montrerFleches"><span>Flèches de direction<small>Sans elles, l'ordre est seulement dit et écrit.</small></span><input type="checkbox" role="switch" id="montrerFleches"></label>
+    <label class="reglage" for="micro"><span>Micro<small>Dis « répète » pour réentendre l'ordre, ou « je ne peux pas, c'est un sens unique » pour une autre direction. À télécharger une fois, 88 Mo, de préférence en Wi-Fi. Ta voix reste sur le téléphone.</small><small id="etatVoix" role="status" hidden></small></span><input type="checkbox" role="switch" id="micro"></label>
+    <label class="reglage" for="camera"><span>Caméra<small>Vitesse, stops, sens interdits et feux, expérimental. Téléphone fixé, vue sur la route.</small></span><input type="checkbox" role="switch" id="camera"></label>
+    <label class="reglage" for="tomtomAuto"><span>Recherche TomTom automatique<small>Cherche les limites de vitesse manquantes à l'ouverture de l'app et dans la liste des rues</small></span><input type="checkbox" role="switch" id="tomtomAuto"></label>
+    <details><summary>Clé TomTom</summary><div class="cle"><label for="cleTomtom">Clé TomTom<small>Complète les limites de vitesse que la carte ne connaît pas. Une clé est déjà intégrée ; colles-en une autre seulement pour la remplacer. Ta position est envoyée à TomTom sur les rues concernées.</small></label>
+      <div><input id="cleTomtom" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Clé intégrée"><button id="verifCle" class="second">Vérifier</button></div>
+      <p id="etatCle" role="status"></p></div></details>
+  </section>
+  <section class="carte"><h2>Voix</h2><p class="aide">Touche un prénom pour l'écouter et le choisir.</p><div id="voix" class="choix" role="group" aria-label="Voix"></div><p id="etatParole" class="aide" role="status"></p></section>
+  <section class="carte"><h2>Thème</h2><div id="theme" class="choix" role="group" aria-label="Apparence"></div><div id="couleurs" role="group" aria-label="Couleur"></div></section>
+  <section class="carte" id="historique" hidden><h2>Derniers trajets</h2><ul></ul></section>
+  <button id="ouvrirRues" class="second large">Restrictions des rues</button>
+  <button id="essai" class="second large">Essai sans conduire</button>
+  <p class="avis">Les panneaux, les feux et ton guide passent toujours avant l'application. Règle tout à l'arrêt.</p>
+  <details id="installer"><summary>Installer sur l'iPhone</summary><p>Dans Safari, touche le bouton Partager, puis « Sur l'écran d'accueil ». L'application s'ouvre ensuite comme les autres et fonctionne sans connexion.</p></details>
+  <footer>Rues © les contributeurs d'<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, via Overture Maps, version du 5 décembre 2026. Limites complémentaires, si une clé est fournie : © TomTom. Points de passage valables jusqu'au 30 juin 2027. Voix : sherpa-onnx et modèle <a href="https://huggingface.co/Banafo/Kroko-ASR">Kroko-ASR</a> (CC BY-SA). Voix enregistrées avec Kokoro et Supertonic 3.</footer>
+  <div class="actions"><p id="erreur" role="alert" hidden></p><button id="demarrer">Démarrer</button></div>
+</main>
+
+<main id="rues" hidden>
+  <button id="fermerRues" class="lien retour">‹ Accueil</button>
+  <h1>Les rues</h1>
+  <p class="lieu" id="bilanRues"></p>
+  <div class="carte">
+    <input id="cherche" type="search" placeholder="Chercher une rue ou un village" aria-label="Chercher une rue ou un village" autocomplete="off">
+    <select id="zoneRues" aria-label="Zone"><option value="2500">Ville de Braine-le-Comte</option><option value="5000">Ville et villages proches</option><option value="9500">Jusqu'à 9 km</option><option value="13500">Toute la zone, avec Tubize</option></select>
+    <div id="filtres" role="group" aria-label="Filtrer"></div>
+  </div>
+  <div class="carte" id="balayage"><p id="etatBalayage" role="status"></p><progress id="avance" max="1" value="0" hidden></progress><button id="balayer">Chercher avec TomTom</button></div>
+  <ul id="listeRues"></ul>
+  <button id="plusRues" class="second large" hidden>Afficher plus de rues</button>
+  <p class="avis">D'après OpenStreetMap et TomTom : une restriction récente ou temporaire peut manquer. Sur place, seul le panneau compte. Les limites lues chez TomTom sont oubliées quand tu fermes l'app.</p>
+</main>
+
+<main id="calibrage" hidden>
+  <h1>Règle la caméra</h1>
+  <p class="lieu">Téléphone fixé, voiture à l'arrêt. Fais glisser le cadre : la route au loin doit être en bas du cadre, les feux et panneaux dedans.</p>
+  <div id="vue"><video playsinline muted></video><div id="cadre" tabindex="0" role="application" aria-label="Zone analysée, flèches pour la déplacer"></div><div id="reperes"></div></div>
+  <div class="carte">
+    <label for="zoom">Zoom<input id="zoom" type="range" min="1" max="3" step="0.1"></label>
+    <ul id="controles"><li data-c="lum"></li><li data-c="net"></li><li data-c="vu"></li></ul>
+  </div>
+  <div class="carte"><h2>Caméra</h2><p id="conseil" class="aide" role="status"></p><button id="calConseil" class="second large creux" hidden>Utiliser le réglage conseillé</button>
+    <div id="blocObjectif" hidden><h3>Objectif</h3><div id="objectif" class="choix" role="group" aria-label="Objectif"></div></div>
+    <h3>Définition</h3><div id="definition" class="choix" role="group" aria-label="Définition"></div>
+    <button id="comparer" class="second large creux" hidden>Comparer les objectifs</button>
+  </div>
+  <div class="actions"><button id="calOk">C'est bon, démarrer</button><div class="duo"><button id="calReset" class="lien">Remettre à zéro</button><button id="calSans" class="lien">Sans caméra</button></div></div>
+</main>
+
+<main id="conduite" hidden>
+  <div id="ordre"><div id="haut"><span id="etapes"></span><span id="chrono"></span></div><svg id="fleche" viewBox="0 0 200 200" aria-hidden="true"></svg><p id="phrase" aria-live="polite"></p><p id="info"></p></div>
+  <div id="zoneCarte"><canvas id="carteGps" role="img" aria-label="Carte des rues autour de toi"></canvas></div>
+  <div id="bande">
+    <div id="vit" class="carte"><b>0</b><span>km/h</span></div>
+    <div id="carteLim" class="carte"><div id="lim"><b></b></div></div>
+    <div id="cam" class="carte" hidden><video playsinline muted></video><i></i></div>
+  </div>
+  <p id="micEtat" role="status"></p>
+  <div class="duo gros"><button id="repeter" class="second">Répéter</button><button id="interdit" class="second">C'est interdit</button></div>
+  <div class="duo gros bas"><button id="voirCarte" class="second">Afficher la carte</button><button id="terminer" class="lien">Terminer</button></div>
+</main>
+
+<main id="bilan" hidden>
+  <h1>Compte rendu</h1>
+  <p id="resume"></p>
+  <div id="verdict" class="carte" role="status"></div>
+  <canvas id="plan" role="img" aria-label="Trajet parcouru"></canvas>
+  <dl id="chiffres" class="carte"></dl>
+  <section class="carte"><h2>À travailler en priorité</h2><ul id="conseils"></ul></section>
+  <section class="carte"><h2>Fautes relevées</h2><ul id="faits"></ul></section>
+  <section class="carte" id="partFreins"><h2>Ta façon de freiner</h2><div id="barreFreins" aria-hidden="true"></div><p id="legendeFreins"></p><ul id="listeFreins"></ul></section>
+  <section class="carte"><h2>Grille de l'examen</h2>
+  <p class="aide">Les 10 rubriques et 4 aspects de l'examen wallon. À l'arrêt, ton guide touche une rubrique pour la coter : le téléphone ne voit ni ton regard, ni tes clignotants, ni les distances, ni les priorités.</p>
+  <div id="grille"></div></section>
+  <p class="avis" id="note"></p>
+  <div class="actions"><button id="retour">Nouveau trajet</button></div>
+</main>
+
+<script src="reseau.js"></script>
+<script src="moteur.js"></script>
+<script src="freinage.js"></script>
+<script src="vitesse.js"></script>
+<script src="ecoute.js"></script>
+<script src="parole.js"></script>
+<script src="examen.js"></script>
+<script src="tomtom.js"></script>
+<script src="rues.js"></script>
+<script src="vision.js"></script>
+<script src="modele.js"></script>
+<script src="carte.js"></script>
+<script src="natif.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

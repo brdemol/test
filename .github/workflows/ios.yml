@@ -1,0 +1,36 @@
+name: Application iOS
+on:
+  push:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  essais:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults: { run: { working-directory: ios } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compiler pour iPhone (sans signature)
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -project GPSExamen.xcodeproj -scheme GPSExamen -configuration Release -destination 'generic/platform=iOS' -derivedDataPath /tmp/iphone CODE_SIGNING_ALLOWED=NO build | grep -E 'error|warning|BUILD' | sort -u
+          du -sh /tmp/iphone/Build/Products/Release-iphoneos/GPSExamen.app
+      - name: Essayer sur un simulateur
+        run: |
+          set -o pipefail
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID"
+          xcodebuild -project GPSExamen.xcodeproj -scheme GPSExamen -destination "id=$ID" -derivedDataPath /tmp/simu build-for-testing | grep -E 'error|BUILD|SUCCEEDED|FAILED' | sort -u
+          xcrun simctl install "$ID" /tmp/simu/Build/Products/Debug-iphonesimulator/GPSExamen.app
+          xcrun simctl privacy "$ID" grant location be.brdemol.gpsexamen
+          (while true; do xcrun simctl location "$ID" start --speed=9 --interval=1 - < Tests/trajet.txt; sleep 90; done) &
+          R=0; xcodebuild -project GPSExamen.xcodeproj -scheme GPSExamen -destination "id=$ID" -derivedDataPath /tmp/simu -parallel-testing-enabled NO test-without-building | grep -vE '^\s*$|IDETest|DVT' | tail -120 || R=$?
+          kill %1 || true
+          mkdir -p /tmp/photos; cp "$(xcrun simctl get_app_container "$ID" be.brdemol.gpsexamen data)"/Documents/*.png /tmp/photos/ || true
+          exit $R
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: photos, path: /tmp/photos, if-no-files-found: ignore }
