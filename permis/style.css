@@ -109,3 +109,14 @@ h3{font-size:16px;margin:16px 0 8px;font-weight:600}button.creux{background:var(
 #tubize{grid-template-columns:1fr}
 #tubize label+label,#blocDomicile{margin-top:4px}#blocDomicile input{width:100%;display:block;margin-top:4px;background:var(--creux);color:var(--encre);border:0;border-radius:16px;padding:0 14px;min-height:50px;font:inherit;font-size:17px}#blocDomicile .duo{gap:8px;margin:10px 0}#blocDomicile .second{background:var(--creux);min-height:50px;font-size:16px;padding:0 6px}#blocDomicile .choix{margin-bottom:10px}#blocDomicile .choix button{font-size:15px}
 #conduite.deux #phrase{font-size:28px}@media(max-height:700px){#conduite.deux #fleche{height:110px;width:110px}}
+
+#zoneCarte{display:none}#carteGps{position:absolute;inset:0;width:100%;height:100%;display:block}
+.aveccarte #zoneCarte{display:block;position:relative;flex:1;min-height:170px;margin:-28px calc(50% - 50vw) 0}
+.aveccarte #ordre{flex:none;min-height:calc(160px + env(safe-area-inset-top));padding-bottom:18px;border-radius:0 0 28px 28px;display:grid;grid-template-columns:auto 1fr;column-gap:14px;align-content:start;align-items:center;position:relative;z-index:1}
+.aveccarte #haut{grid-column:1/-1;margin:0 0 8px;font-size:15px}.aveccarte #fleche,#conduite.aveccarte.deux #fleche{width:78px;height:78px;margin:0;grid-row:2/4}
+.aveccarte #phrase,#conduite.aveccarte.deux #phrase{font-size:24px;line-height:1.1;margin:0;grid-column:2}#conduite.aveccarte.deux #phrase{font-size:21px}
+.aveccarte #fleche[style*=none]~#phrase,.aveccarte #fleche[style*=none]~#info{grid-column:1/-1}
+.aveccarte #info{grid-column:2;margin:4px 0 0;font-size:15px;align-self:start}
+.aveccarte #bande{margin-top:-46px;position:relative;z-index:1}.aveccarte #bande .carte{min-height:88px;padding:8px;box-shadow:0 2px 14px #0002}.aveccarte #vit b{font-size:40px}.aveccarte #lim{width:68px;height:68px;border-width:8px;font-size:25px}
+.aveccarte #micEtat{margin:4px 0 0;min-height:0}.aveccarte #micEtat:empty{display:none}
+@media(orientation:landscape) and (max-height:560px){#conduite.aveccarte{height:100dvh;min-height:0;grid-template-columns:1fr 1.15fr;grid-template-rows:auto 1fr auto auto;column-gap:14px;padding:0 0 6px max(14px,env(safe-area-inset-left))}.aveccarte #zoneCarte{grid-column:2;grid-row:1/5;margin:0;min-height:0}.aveccarte #ordre{grid-column:1;grid-row:1;margin:0 0 0 calc(-1*max(14px,env(safe-area-inset-left)));padding:12px 16px 12px max(16px,env(safe-area-inset-left));border-radius:0 0 28px 0;min-height:128px}.aveccarte #bande,.aveccarte .duo,.aveccarte #terminer{grid-column:1}.aveccarte #bande{margin:0;align-self:center}.aveccarte #bande .carte{min-height:78px}.aveccarte .second{min-height:48px;margin-top:4px!important}.aveccarte #terminer{min-height:40px}.aveccarte #micEtat{position:absolute;right:12px;top:8px}}

@@ -45,6 +45,7 @@
     <label class="reglage" for="pieges"><span>Pièges<small>Ordres vers une rue interdite</small></span><select id="pieges"><option value="0">Aucun</option><option value="0.25">Rares</option><option value="0.5" selected>Normaux</option><option value="0.85">Fréquents</option></select></label>
     <label class="reglage" for="alerteVitesse"><span>Alerte de vitesse<small>À voix haute</small></span><input type="checkbox" role="switch" id="alerteVitesse" checked></label>
     <label class="reglage" for="montrerLimite"><span>Afficher la limite de vitesse<small>Coupe-la pour devoir lire les panneaux toi-même. Tes excès restent dans le compte rendu.</small></span><input type="checkbox" role="switch" id="montrerLimite" checked></label>
+    <label class="reglage" for="montrerCarte"><span>Carte GPS pendant le trajet<small>Ta position et les rues autour. L'itinéraire n'est jamais dessiné.</small></span><input type="checkbox" role="switch" id="montrerCarte" checked></label>
     <label class="reglage" for="micro"><span>Micro<small>Dis « je ne peux pas, c'est un sens unique » et l'app donne une autre direction. À télécharger une fois, 88 Mo, de préférence en Wi-Fi. Ta voix reste sur le téléphone.</small><small id="etatVoix" role="status" hidden></small></span><input type="checkbox" role="switch" id="micro"></label>
     <label class="reglage" for="camera"><span>Caméra<small>Vitesse, stops, sens interdits et feux, expérimental. Téléphone fixé, vue sur la route.</small></span><input type="checkbox" role="switch" id="camera"></label>
     <label class="reglage" for="tomtomAuto"><span>Recherche TomTom automatique<small>Cherche les limites de vitesse manquantes à l'ouverture de l'app et dans la liste des rues</small></span><input type="checkbox" role="switch" id="tomtomAuto"></label>
@@ -96,6 +97,7 @@
 
 <main id="conduite" hidden>
   <div id="ordre"><div id="haut"><span id="etapes"></span><span id="chrono"></span></div><svg id="fleche" viewBox="0 0 200 200" aria-hidden="true"></svg><p id="phrase" aria-live="polite"></p><p id="info"></p></div>
+  <div id="zoneCarte"><canvas id="carteGps" role="img" aria-label="Carte des rues autour de toi"></canvas></div>
   <div id="bande">
     <div id="vit" class="carte"><b>0</b><span>km/h</span></div>
     <div id="carteLim" class="carte"><div id="lim"><b></b></div></div>
@@ -132,6 +134,7 @@
 <script src="rues.js"></script>
 <script src="vision.js"></script>
 <script src="modele.js"></script>
+<script src="carte.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

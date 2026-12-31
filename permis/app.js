@@ -13,15 +13,15 @@ const PARCOURS = [
   { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
   { v: 'tubize', t: 'De Tubize à Braine-le-Comte', nom: 'De Tubize à Braine-le-Comte', s: "Départ de Tubize, arrivée au centre d'examen. Les 6 villages : Hennuyères, Virginal, Ronquières, Arquennes, Feluy et Henripont. Si tu démarres ailleurs, l'app te guide d'abord vers Tubize." },
 ];
-const reg = { parcours: 'hasard', parCentre: false, itineraire: 'villages', depart: 'tubize', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, montrerLimite: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
+const reg = { parcours: 'hasard', parCentre: false, itineraire: 'villages', depart: 'tubize', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, montrerLimite: true, montrerCarte: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
 $('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 20 ? ' class="mot long"' : p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
 for (const k of ['itineraire', 'depart', 'rayon', 'duree', 'pieges']) $(k).value = reg[k];
-for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
+for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'montrerCarte', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
 const majReglages = () => {
   reg.parcours = document.querySelector('[name=parcours]:checked').value;
   for (const k of ['itineraire', 'depart', 'rayon', 'duree', 'pieges']) reg[k] = $(k).value;
-  for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
+  for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'montrerCarte', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
   $('libre').hidden = reg.parcours !== 'libre'; $('tubize').hidden = reg.parcours !== 'tubize'; $('blocDomicile').hidden = reg.depart !== 'domicile'; $('blocCentre').hidden = ['libre', 'tubize'].includes(reg.parcours); $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
 };
 $('accueil').addEventListener('change', majReglages); majReglages();
@@ -190,6 +190,7 @@ const rond = n => `<circle cx="100" cy="88" r="66"/><path d="M100 154v32"/><text
 
 /* ---------- Trajet ---------- */
 let S = null;
+const carte = new Carte($('carteGps'), G, () => estSombre() ? { fond: '#1b1d22', bord: '#101115', rue: '#4a4e58', petite: '#33363d', texte: '#e8e9ee', voiture: teinte(), halo: '#ffffffd9' } : { fond: '#e9ebe6', bord: '#c9ccc6', rue: '#ffffff', petite: '#f6f6f2', texte: '#3a3c42', voiture: teinte(), halo: '#ffffffe6' });
 async function demarrer(simu, flux) {
   erreur(''); majReglages(); bouche.debloquer();
   if (!simu && !navigator.geolocation) return flux?.getTracks().forEach(t => t.stop()), montrer('accueil'), erreur("Ce navigateur ne donne pas accès au GPS. Ouvre l'application dans Safari.");
@@ -206,7 +207,7 @@ async function demarrer(simu, flux) {
     const D = window.DeviceMotionEvent; S.ecoute = e => S?.frein?.mouvement(e.acceleration, e.accelerationIncludingGravity, S.temps ? performance.now() + S.temps : 0);
     if (D) (D.requestPermission ? D.requestPermission() : Promise.resolve('granted')).then(x => { if (x === 'granted' && S?.ecoute) addEventListener('devicemotion', S.ecoute); }).catch(() => {});
   }
-  montrer('conduite'); $('conduite').className = ''; dernier = ''; afficher(null, simu ? "Trajet d'essai" : 'Recherche du GPS…', ''); $('cam').hidden = true; majBande(0); $('etapes').textContent = ''; $('chrono').textContent = '';
+  montrer('conduite'); $('conduite').className = reg.montrerCarte ? 'aveccarte' : ''; if (reg.montrerCarte) carte.demarrer(); dernier = ''; afficher(null, simu ? "Trajet d'essai" : 'Recherche du GPS…', ''); $('cam').hidden = true; majBande(0); $('etapes').textContent = ''; $('chrono').textContent = '';
   parler("Je vous donnerai les directions. Sans indication, continuez tout droit.", true);
   veille();
   if (simu) {
@@ -232,6 +233,7 @@ function recevoir(p) {
   if (S.frein) { S.temps = p.t - performance.now(); S.frein.vitesse(cur ? cur.vitesse : Math.max(0, p.vitesse || 0), p.t, p.precision, { rue: S.ex.rue, xy: S.ex.trace.at(-1), ctx: S.obs.devant(S.ex), courbe: S.obs.lateral >= 2 }); }
   if (cur && S.tomtom && S.ex.nbc >= 2 && !(S.chezMoi && Math.hypot(S.ex.trace.at(-1)[0] - S.chezMoi.x, S.ex.trace.at(-1)[1] - S.chezMoi.y) < 400)) S.tomtom.suivre(cur.d); // rien n'est demandé à TomTom près du domicile
   const v = cur ? cur.vitesse : Math.max(0, p.vitesse || 0); S.v = v; vitesse(v, p); majBande(v);
+  if (reg.montrerCarte) { if (cur) { const [x, y] = G.point(cur.d, cur.s); carte.placer(x, y, G.cap(cur.d, Math.max(0, cur.s - 4), cur.s + 8), v, S.simu ? 3.3 : 1); } else { const [x, y] = G.xy(p.lat, p.lon); carte.placer(x, y, p.cap, v); } }
   const m = Math.floor((p.t - S.t0) / 60000); $('chrono').textContent = m + ' min';
   $('etapes').textContent = S.tz ? S.ex.approche ? S.dom ? 'Vers ton domicile' : 'Vers Tubize' : 'Vers Braine-le-Comte' : S.ex.retour ? (S.c ? "Retour au centre d'examen" : 'Retour au départ') : S.ex.approche ? "Vers le centre d'examen" : S.c ? `Point ${S.ex.etape + 1} sur 3` : 'Balade libre';
   if (S.simu) $('info').textContent = S.ex.rue || '';
@@ -460,7 +462,7 @@ async function veille() { try { verrou = await navigator.wakeLock?.request('scre
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (K || RU.balaye?.manuel || S && !S.ex.fini)) veille(); });
 function arreter() {
   if (!S) return; clearInterval(S.minuterie); if (S.garde != null) navigator.geolocation.clearWatch(S.garde);
-  S.micro?.fermer(); clearTimeout(S.finEcoute); etatMicro('');
+  carte.arreter(); S.micro?.fermer(); clearTimeout(S.finEcoute); etatMicro('');
   if (S.ecoute) removeEventListener('devicemotion', S.ecoute);
   S.flux?.getTracks().forEach(t => t.stop()); try { verrou?.release(); } catch {} verrou = null;
 }
