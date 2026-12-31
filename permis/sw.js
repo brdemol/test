@@ -1,5 +1,5 @@
 // Garde l'application sur le téléphone : réponse immédiate depuis la copie locale, mise à jour en arrière-plan.
-const CACHE = 'gps-examen-17';
+const CACHE = 'gps-examen-18';
 const FICHIERS = ['./', 'index.html', 'style.css', 'app.js', 'moteur.js', 'reseau.js', 'freinage.js', 'examen.js', 'ecoute.js', 'parole.js', 'ordres/claire.json', 'ordres/alice.json', 'ordres/emma.json', 'ordres/louis.json', 'ordres/hugo.json', 'ordres/marc.json', 'voix/ouvrier.js', 'voix/micro.js', 'voix/sherpa.js', 'voix/sherpa-asr.js', 'tomtom.js', 'rues.js', 'vision.js', 'modele.js', 'manifest.webmanifest', 'icone-180.png', 'icone-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(K => Promise.all(K.filter(k => k.startsWith('gps-examen-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

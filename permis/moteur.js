@@ -106,7 +106,7 @@ class Graphe {
     return L;
   }
   // Distance légale entre le début de chaque tronçon orienté et l'ensemble cible
-  distances(cibles) {
+  distances(cibles, enPlus = null) { // enPlus : mètres ajoutés aux rues où l'on tourne en rond
     const D = new Float64Array(2 * this.n).fill(Infinity), tas = [];
     const pousser = (c, d) => { let i = tas.length; tas.push([c, d]); while (i) { const p = i - 1 >> 1; if (tas[p][0] <= tas[i][0]) break; [tas[p], tas[i]] = [tas[i], tas[p]]; i = p; } };
     const tirer = () => { const r = tas[0], z = tas.pop(); if (tas.length) { tas[0] = z; let i = 0; for (;;) { let m = 2 * i + 1; if (m >= tas.length) break; if (m + 1 < tas.length && tas[m + 1][0] < tas[m][0]) m++; if (tas[i][0] <= tas[m][0]) break;[tas[m], tas[i]] = [tas[i], tas[m]]; i = m; } } return r; };
@@ -115,7 +115,7 @@ class Graphe {
       const [c, d] = tirer(); if (c > D[d]) continue;
       for (const r of this.sortants[this.debut(d)]) {
         const p = r ^ 1, e = this.e(p); if (p === d || r === d || !this.legal(p) || e.genre === 2 || this.interdits.has(p + ',' + d)) continue;
-        const n = c + e.len * (e.genre === 1 ? 4 : 1); if (n < D[p]) { D[p] = n; pousser(n, p); }
+        const n = c + e.len * (e.genre === 1 ? 4 : 1) + (enPlus?.get(p >> 1) || 0); if (n < D[p]) { D[p] = n; pousser(n, p); }
       }
     }
     return D;
@@ -181,12 +181,13 @@ const CIRCUITS = [
 ];
 // De Tubize au centre d'examen : villages à traverser, dans l'ordre
 const TUBIZE = { x: 5290, y: 9250, r: 900 };
-const TRAJETS = {
-  direct: [],
-  hennuyeres: [{ x: 2937, y: 3191, r: 400 }],
-  rebecq: [{ x: 1969, y: 6771, r: 400 }, { x: 196, y: 5907, r: 400 }],
-  ronquieres: [{ x: 5652, y: 3512, r: 400 }, { x: 6608, y: -174, r: 400 }],
-};
+const VILLAGES = { hennuyeres: [2937, 3191], virginal: [5652, 3512], ronquieres: [6608, -174], arquennes: [10215, -4671], feluy: [8532, -5281], henripont: [3963, -1155], quenast: [1969, 6771], rebecq: [196, 5907] };
+const SIX = ['hennuyeres', 'virginal', 'ronquieres', 'arquennes', 'feluy', 'henripont']; // demandés par Tony, dans l'ordre de la route
+const TRAJETS = { villages: SIX, quelques: SIX, direct: [], hennuyeres: ['hennuyeres'], rebecq: ['quenast', 'rebecq'], ronquieres: ['virginal', 'ronquieres'] };
+function etapesDepuisTubize(cle, alea) {
+  let L = TRAJETS[cle]; if (cle === 'quelques') { const n = 2 + Math.floor(alea() * 2); L = L.map(v => [alea(), v]).sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]); L = SIX.filter(v => L.includes(v)); }
+  return L.map(v => [{ x: VILLAGES[v][0], y: VILLAGES[v][1], r: 400, nom: v }]);
+}
 const ORD = ['', 'première', 'deuxième', 'troisième', 'quatrième', 'cinquième', 'sixième', 'septième', 'huitième'];
 
 /* L'examinateur. options : { circuit: 1..8 | 0, centre: passer d'abord par le centre d'examen, trajet: clé de TRAJETS (de Tubize au centre d'examen), rayon, duree (min), pieges: 0..1, hasard } */
@@ -195,7 +196,7 @@ class Examinateur {
     this.g = g; this.o = { circuit: 0, rayon: 2500, duree: 30, pieges: .5, hasard: Math.random, ...options }; this.emettre = emettre;
     this.calage = new Calage(g); this.passages = new Map(); this.refuses = new Map(); this.ordre = null; this.attente = null; this.fini = false;
     this.stats = { ordres: 0, pieges: 0, evites: 0, tombes: 0, manques: 0, justifies: 0, distance: 0 }; this.trace = []; this.points = [];
-    this.etapes = this.o.circuit ? CIRCUITS[this.o.circuit - 1].map(e => e.slice()) : this.o.trajet ? TRAJETS[this.o.trajet].map(p => [p]) : null; this.etape = 0;
+    this.etapes = this.o.circuit ? CIRCUITS[this.o.circuit - 1].map(e => e.slice()) : this.o.trajet ? etapesDepuisTubize(this.o.trajet, this.o.hasard) : null; this.etape = 0;
     this.retour = !!this.etapes && !this.etapes.length; this.approche = false; this.cur = null; this.nb = 0; this.dernierDit = -1e9; this.hors = 0; this.contre = 0; this.feuVu = null;
   }
   alea() { return this.o.hasard(); }
@@ -212,7 +213,7 @@ class Examinateur {
       g.t.forEach((e, i) => { for (const s of [0, 1]) if (e.coeur[s] && !e.rond && e.len > 40 && Math.hypot(e.p[0][0] - cx, e.p[0][1] - cy) < this.o.rayon && !this.passages.get(i)) L.push(2 * i + s); });
       C = L.length ? [L[Math.floor(this.alea() * L.length)]] : g.rue('Grand Place');
     }
-    this.depuisCible = this.tCourant; this.cible = new Set(C); this.D = g.distances(C);
+    this.depuisCible = this.tCourant; this.cible = new Set(C); this.D = g.distances(C); this.tours = new Map(); this.enPlus = new Map();
   }
   // Tous les ordres possibles en suivant la route devant soi
   options(d, s, v, souple) {
@@ -278,11 +279,16 @@ class Examinateur {
       if (!P.force) W.push([null, isFinite(attendre) ? Math.exp(-(attendre - min) / tau) * .6 + .001 : .001]);
       let r = this.alea() * W.reduce((a, w) => a + w[1], 0); for (const [o, w] of W) { choix = o; if ((r -= w) <= 0) break; }
     }
-    if (!choix) { this.attente = d; return; } // on laisse rouler jusqu'à la rue suivante
+    if (!choix) { this.attente = d; this.vues = new Set(P.L.map(o => o.vers)); this.revoir = t + 5000; return; } // on laisse rouler jusqu'à la rue suivante
     if (choix.piege) this.passages.set('p' + (choix.vers >> 1), t);
     this.sansPiege = false; this.stats.ordres++; if (choix.piege) this.stats.pieges++;
     this.ordre = { ...choix, t, rappel: choix.dist < Math.max(50, v * 5), atteint: false };
     this.dire('ordre', this.phrase(choix), t, choix);
+  }
+  // Sur une longue rue, le prochain virage utile peut n'entrer dans le champ qu'après un moment
+  nouvelleRue(t) {
+    if (t < this.revoir) return false; this.revoir = t + 5000;
+    return this.options(this.cur.d, this.cur.s, this.cur.vitesse).L.some(o => !this.vues.has(o.vers));
   }
   phrase(o) {
     const c = o.type === 'D' ? 'à droite' : 'à gauche';
@@ -316,10 +322,14 @@ class Examinateur {
     this.suivreOrdre(t);
     if (!this.etapes && !this.retour && t - this.debut > this.o.duree * 60000) { this.retour = true; this.choisirCible(); this.emettre({ genre: 'retour', texte: '', t }); }
     if (this.retour && !this.approche && Math.hypot(x - this.arrivee[0], y - this.arrivee[1]) < 90) { this.terminer(t); return this.cur; }
-    if (!this.ordre && t - this.dernierDit > 2500 && this.nbc >= 2 && !this.g.e(this.cur.d).rond && (this.attente == null || this.attente !== this.cur.d)) { this.attente = null; if (m.vitesse > 1.5 || this.stats.ordres === 0) this.planifier(t); }
+    if (!this.ordre && t - this.dernierDit > 2500 && this.nbc >= 2 && !this.g.e(this.cur.d).rond && (this.attente == null || this.attente !== this.cur.d || this.nouvelleRue(t))) { this.attente = null; if (m.vitesse > 1.5 || this.stats.ordres === 0) this.planifier(t); }
     return this.cur;
   }
-  surNouvelle(t) { if (!this.etapes && !this.retour && this.cible.has(this.cur.d)) this.choisirCible(); }
+  // Deux virages trop proches ne peuvent pas être annoncés à temps : la voiture peut alors refaire la même boucle. Repasser dans une rue pour la même étape la rend plus coûteuse, donc le trajet change.
+  surNouvelle(t) {
+    const i = this.cur.d >> 1, n = (this.tours.get(i) || 0) + 1; this.tours.set(i, n);
+    if (n > 1) { this.enPlus.set(i, 500 * Math.min(n - 1, 6)); this.D = this.g.distances([...this.cible], this.enPlus); }
+    if (!this.etapes && !this.retour && this.cible.has(this.cur.d)) this.choisirCible(); }
   // Un point de passage est validé dès que la voiture passe sur la rue, même très courte
   verifierEtape(x, y, t) {
     if (!this.etapes || this.retour || this.approche) return;
