@@ -10,7 +10,7 @@ class Carte {
     if (racine.ResizeObserver) new ResizeObserver(() => this.taille()).observe(toile);
   }
   taille() { const k = Math.min(2, racine.devicePixelRatio || 1), W = this.c.clientWidth, H = this.c.clientHeight; if (!W || !H) return; this.k = k; this.W = W; this.H = H; this.c.width = W * k; this.c.height = H * k; this.fond = null; this.sale = true; }
-  demarrer() { this.but = this.vue = null; this.marche = true; this.taille(); this.c.getContext('2d').clearRect(0, 0, this.c.width, this.c.height); this.tour ||= requestAnimationFrame(t => this.image(t)); }
+  demarrer() { this.vue = this.but && { x: this.but.x, y: this.but.y, cap: this.but.cap }; this.marche = true; this.taille(); this.c.getContext('2d').clearRect(0, 0, this.c.width, this.c.height); this.tour ||= requestAnimationFrame(t => this.image(t)); }
   arreter() { this.marche = false; }
   // vitesse en m/s ; rythme : secondes de trajet par seconde réelle (essai accéléré)
   placer(x, y, cap, vitesse, rythme = 1) { this.but = { x, y, cap: cap ?? this.but?.cap ?? 0, v: vitesse * rythme, t: performance.now() }; if (!this.vue || Math.hypot(this.vue.x - x, this.vue.y - y) > 250) this.vue = { x, y, cap: this.but.cap }; }

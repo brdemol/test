@@ -13,15 +13,15 @@ const PARCOURS = [
   { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
   { v: 'tubize', t: 'De Tubize à Braine-le-Comte', nom: 'De Tubize à Braine-le-Comte', s: "Départ de Tubize, arrivée au centre d'examen. Les 6 villages : Hennuyères, Virginal, Ronquières, Arquennes, Feluy et Henripont. Si tu démarres ailleurs, l'app te guide d'abord vers Tubize." },
 ];
-const reg = { parcours: 'hasard', parCentre: false, itineraire: 'villages', depart: 'tubize', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, montrerLimite: true, montrerCarte: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
+const reg = { parcours: 'hasard', parCentre: false, itineraire: 'villages', depart: 'tubize', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, montrerLimite: true, montrerFleches: false, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
 $('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 20 ? ' class="mot long"' : p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
 for (const k of ['itineraire', 'depart', 'rayon', 'duree', 'pieges']) $(k).value = reg[k];
-for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'montrerCarte', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
+for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'montrerFleches', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
 const majReglages = () => {
   reg.parcours = document.querySelector('[name=parcours]:checked').value;
   for (const k of ['itineraire', 'depart', 'rayon', 'duree', 'pieges']) reg[k] = $(k).value;
-  for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'montrerCarte', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
+  for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'montrerFleches', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
   $('libre').hidden = reg.parcours !== 'libre'; $('tubize').hidden = reg.parcours !== 'tubize'; $('blocDomicile').hidden = reg.depart !== 'domicile'; $('blocCentre').hidden = ['libre', 'tubize'].includes(reg.parcours); $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
 };
 $('accueil').addEventListener('change', majReglages); majReglages();
@@ -191,6 +191,8 @@ const rond = n => `<circle cx="100" cy="88" r="66"/><path d="M100 154v32"/><text
 /* ---------- Trajet ---------- */
 let S = null;
 const carte = new Carte($('carteGps'), G, () => estSombre() ? { fond: '#1b1d22', bord: '#101115', rue: '#4a4e58', petite: '#33363d', texte: '#e8e9ee', voiture: teinte(), halo: '#ffffffd9' } : { fond: '#e9ebe6', bord: '#c9ccc6', rue: '#ffffff', petite: '#f6f6f2', texte: '#3a3c42', voiture: teinte(), halo: '#ffffffe6' });
+// Seconde page du trajet : la carte, ouverte et fermée avec le même bouton
+$('voirCarte').onclick = () => { const o = $('conduite').classList.toggle('aveccarte'); $('voirCarte').textContent = o ? 'Masquer la carte' : 'Afficher la carte'; if (o) carte.demarrer(); else carte.arreter(); scrollTo(0, 0); };
 async function demarrer(simu, flux) {
   erreur(''); majReglages(); bouche.debloquer();
   if (!simu && !navigator.geolocation) return flux?.getTracks().forEach(t => t.stop()), montrer('accueil'), erreur("Ce navigateur ne donne pas accès au GPS. Ouvre l'application dans Safari.");
@@ -199,15 +201,16 @@ async function demarrer(simu, flux) {
   S = { simu, c, tz, dom, chezMoi: domicile(), nom: dom ? 'De mon domicile à Braine-le-Comte' : tz ? 'De Tubize à Braine-le-Comte' : c ? 'Circuit ' + c : 'Balade libre', hasard: reg.parcours === 'hasard', faits: [], t0: null, derniereVit: 0, exces: null, couleurs: [], limCam: null, votes: [], positions: 0, feuxVus: 0 };
   S.obs = new Examen.Observateur(G, f => { if (S) S.faits.push(f); }, { appris: lire('stops', []).filter(q => q.n >= 2).map(q => [q.x, q.y]), apprendre: retenirStop });
   S.ex = new Examinateur(G, { circuit: c, trajet: tz, domicile: dom && { x: dom.x, y: dom.y }, centre: reg.parCentre, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
-  if (!simu && reg.micro && voixPrete) { const moi = S; S.micro = new Micro.Ecoute({ quand: () => { if (S === moi) refuser(); }, parle: () => bouche.parle, etat: e => { if (S === moi) etatMicro(e); } }); S.micro.ouvrir(); }
+  if (!simu && reg.micro && voixPrete) { const moi = S; S.micro = new Micro.Ecoute({ quand: () => { if (S === moi) refuser(); }, redire: () => { if (S === moi && !S.ex.fini) repeter(); }, parle: () => bouche.parle, etat: e => { if (S === moi) etatMicro(e); } }); S.micro.ouvrir(); }
   else etatMicro('');
   if (cle()) S.tomtom = new LimitesTomTom(G, cle(), { compteur, connues: limitesTT, etat: x => { if (S) S.etatTT = x; } });
   if (!simu) { // détecteur de mouvement : l'iPhone demande l'autorisation au moment du toucher
     S.frein = new Freinage(f => { if (f.niveau !== 'doux' && S && !S.ex.fini) { const t = f.niveau === 'brusque' ? 'Freinage brusque' : 'Freinage un peu fort'; $('info').textContent = t; setTimeout(() => { if ($('info').textContent === t) $('info').textContent = ''; }, 5000); } });
-    const D = window.DeviceMotionEvent; S.ecoute = e => S?.frein?.mouvement(e.acceleration, e.accelerationIncludingGravity, S.temps ? performance.now() + S.temps : 0);
+    const D = window.DeviceMotionEvent; S.ecoute = e => { if (!S?.frein) return; const t = performance.now(); S.frein.mouvement(e.acceleration, e.accelerationIncludingGravity, S.temps ? t + S.temps : 0); S.vit.mouvement(S.frein.avance, t); };
+    S.vit = new Vitesse(); S.affVit = setInterval(() => { if (S?.vit && S.positions && !document.hidden) $('vit').firstElementChild.textContent = S.vit.kmh(performance.now()); }, 200);
     if (D) (D.requestPermission ? D.requestPermission() : Promise.resolve('granted')).then(x => { if (x === 'granted' && S?.ecoute) addEventListener('devicemotion', S.ecoute); }).catch(() => {});
   }
-  montrer('conduite'); $('conduite').className = reg.montrerCarte ? 'aveccarte' : ''; if (reg.montrerCarte) carte.demarrer(); dernier = ''; afficher(null, simu ? "Trajet d'essai" : 'Recherche du GPS…', ''); $('cam').hidden = true; majBande(0); $('etapes').textContent = ''; $('chrono').textContent = '';
+  montrer('conduite'); $('conduite').className = ''; carte.but = null; $('voirCarte').textContent = 'Afficher la carte'; dernier = ''; afficher(null, simu ? "Trajet d'essai" : 'Recherche du GPS…', ''); $('cam').hidden = true; majBande(0); $('etapes').textContent = ''; $('chrono').textContent = '';
   parler("Je vous donnerai les directions. Sans indication, continuez tout droit.", true);
   veille();
   if (simu) {
@@ -232,8 +235,8 @@ function recevoir(p) {
   if (cur) S.obs.position(cur, p, S.ex);
   if (S.frein) { S.temps = p.t - performance.now(); S.frein.vitesse(cur ? cur.vitesse : Math.max(0, p.vitesse || 0), p.t, p.precision, { rue: S.ex.rue, xy: S.ex.trace.at(-1), ctx: S.obs.devant(S.ex), courbe: S.obs.lateral >= 2 }); }
   if (cur && S.tomtom && S.ex.nbc >= 2 && !(S.chezMoi && Math.hypot(S.ex.trace.at(-1)[0] - S.chezMoi.x, S.ex.trace.at(-1)[1] - S.chezMoi.y) < 400)) S.tomtom.suivre(cur.d); // rien n'est demandé à TomTom près du domicile
-  const v = cur ? cur.vitesse : Math.max(0, p.vitesse || 0); S.v = v; vitesse(v, p); majBande(v);
-  if (reg.montrerCarte) { if (cur) { const [x, y] = G.point(cur.d, cur.s); carte.placer(x, y, G.cap(cur.d, Math.max(0, cur.s - 4), cur.s + 8), v, S.simu ? 3.3 : 1); } else { const [x, y] = G.xy(p.lat, p.lon); carte.placer(x, y, p.cap, v); } }
+  const v = cur ? cur.vitesse : Math.max(0, p.vitesse || 0); S.v = v; vitesse(v, p); S.vit?.gps(v, performance.now()); majBande(v);
+  { if (cur) { const [x, y] = G.point(cur.d, cur.s); carte.placer(x, y, G.cap(cur.d, Math.max(0, cur.s - 4), cur.s + 8), v, S.simu ? 3.3 : 1); } else { const [x, y] = G.xy(p.lat, p.lon); carte.placer(x, y, p.cap, v); } }
   const m = Math.floor((p.t - S.t0) / 60000); $('chrono').textContent = m + ' min';
   $('etapes').textContent = S.tz ? S.ex.approche ? S.dom ? 'Vers ton domicile' : 'Vers Tubize' : 'Vers Braine-le-Comte' : S.ex.retour ? (S.c ? "Retour au centre d'examen" : 'Retour au départ') : S.ex.approche ? "Vers le centre d'examen" : S.c ? `Point ${S.ex.etape + 1} sur 3` : 'Balade libre';
   if (S.simu) $('info').textContent = S.ex.rue || '';
@@ -265,7 +268,7 @@ function refuser(touche) {
 function etatMicro(e) { $('micEtat').textContent = e === 'ecoute' ? 'Je vous écoute' : e === 'charge' ? 'Le micro se prépare…' : e === 'bloque' ? 'Micro indisponible, utilisez le bouton' : ''; }
 function attendreRefus(oui) { clearTimeout(S?.finEcoute); if (oui) S.micro?.ecouter(); else if (S) S.finEcoute = setTimeout(() => S?.micro?.arreter(), 8000); }
 $('interdit').onclick = () => refuser(true); // toujours actif et identique : un bouton grisé dirait que la rue est permise
-function afficher(fl, phrase, info) { $('fleche').innerHTML = fl || ''; $('fleche').style.display = fl ? '' : 'none'; $('phrase').textContent = phrase; $('info').textContent = info; }
+function afficher(fl, phrase, info) { if (!reg.montrerFleches && fl !== FL.X) fl = null; $('fleche').innerHTML = fl || ''; $('fleche').style.display = fl ? '' : 'none'; $('phrase').textContent = phrase; $('info').textContent = info; }
 
 /* ---------- Vitesse ---------- */
 function limite() {
@@ -283,7 +286,7 @@ function vitesse(v, p) {
   } else if (S.exces) cloreExces();
 }
 function cloreExces() { const e = S.exces; S.exces = null; if (e && S.t - e.t >= 3000) S.faits.push({ g: 'vitesse', t: `${Math.round(e.max)} km/h pour ${e.lim}`, d: `${e.rue || 'Rue sans nom'}, limite selon ${e.source}`, xy: e.xy, plus: e.max - e.lim, tt: e.source === 'TomTom' }); }
-function majBande(v) { $('carteLim').hidden = !reg.montrerLimite; $('vit').firstElementChild.textContent = Math.round(v * 3.6); const l = S && S.ex.cur ? limite().v : 0; $('lim').firstElementChild.textContent = l || '?'; $('lim').classList.toggle('inconnue', !l); }
+function majBande(v) { $('carteLim').hidden = !reg.montrerLimite; $('vit').firstElementChild.textContent = S?.vit?.G.length ? S.vit.kmh(performance.now()) : Math.round(v * 3.6); const l = S && S.ex.cur ? limite().v : 0; $('lim').firstElementChild.textContent = l || '?'; $('lim').classList.toggle('inconnue', !l); }
 
 /* ---------- Caméra ---------- */
 const COUL = { rouge: '#ff2a2a', orange: '#ffab1a', vert: '#21e08a' };
@@ -462,7 +465,7 @@ async function veille() { try { verrou = await navigator.wakeLock?.request('scre
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (K || RU.balaye?.manuel || S && !S.ex.fini)) veille(); });
 function arreter() {
   if (!S) return; clearInterval(S.minuterie); if (S.garde != null) navigator.geolocation.clearWatch(S.garde);
-  carte.arreter(); S.micro?.fermer(); clearTimeout(S.finEcoute); etatMicro('');
+  carte.arreter(); clearInterval(S.affVit); S.micro?.fermer(); clearTimeout(S.finEcoute); etatMicro('');
   if (S.ecoute) removeEventListener('devicemotion', S.ecoute);
   S.flux?.getTracks().forEach(t => t.stop()); try { verrou?.release(); } catch {} verrou = null;
 }
@@ -552,7 +555,12 @@ function dessiner(T, L, E) {
   E.forEach(p => pt([p.x, p.y], teinte(), 6)); L.forEach(f => f.xy && pt(f.xy, sombre ? '#fff' : '#17171a', 7));
 }
 $('demarrer').onclick = () => reg.parcours === 'tubize' && reg.depart === 'domicile' && !domicile() ? demarrer(false) : $('camera').checked ? calibrer() : demarrer(false); $('essai').onclick = () => demarrer(true);
-$('repeter').onclick = () => { parler(dernier || "Continuez tout droit.", true); if (dernier && dernier === enchaine[0] && enchaine[1]) parler(enchaine[1]); };
+// Touché à l'écran ou demandé à voix haute
+function repeter() {
+  const r = S?.ex?.redire?.(); if (!r) return parler(dernier || "Continuez tout droit.", true);
+  parler(r.texte, true); if (r.puis) parler(`Puis tout de suite ${r.puis === 'D' ? 'à droite' : 'à gauche'}.`); S.attendVoix = Date.now() + 6000;
+}
+$('repeter').onclick = repeter;
 $('terminer').onclick = () => { bouche.taire(); finir(); };
 $('retour').onclick = () => { S = null; montrer('accueil'); };
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

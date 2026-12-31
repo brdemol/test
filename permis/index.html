@@ -45,8 +45,8 @@
     <label class="reglage" for="pieges"><span>Pièges<small>Ordres vers une rue interdite</small></span><select id="pieges"><option value="0">Aucun</option><option value="0.25">Rares</option><option value="0.5" selected>Normaux</option><option value="0.85">Fréquents</option></select></label>
     <label class="reglage" for="alerteVitesse"><span>Alerte de vitesse<small>À voix haute</small></span><input type="checkbox" role="switch" id="alerteVitesse" checked></label>
     <label class="reglage" for="montrerLimite"><span>Afficher la limite de vitesse<small>Coupe-la pour devoir lire les panneaux toi-même. Tes excès restent dans le compte rendu.</small></span><input type="checkbox" role="switch" id="montrerLimite" checked></label>
-    <label class="reglage" for="montrerCarte"><span>Carte GPS pendant le trajet<small>Ta position et les rues autour. L'itinéraire n'est jamais dessiné.</small></span><input type="checkbox" role="switch" id="montrerCarte" checked></label>
-    <label class="reglage" for="micro"><span>Micro<small>Dis « je ne peux pas, c'est un sens unique » et l'app donne une autre direction. À télécharger une fois, 88 Mo, de préférence en Wi-Fi. Ta voix reste sur le téléphone.</small><small id="etatVoix" role="status" hidden></small></span><input type="checkbox" role="switch" id="micro"></label>
+    <label class="reglage" for="montrerFleches"><span>Flèches de direction<small>Sans elles, l'ordre est seulement dit et écrit.</small></span><input type="checkbox" role="switch" id="montrerFleches"></label>
+    <label class="reglage" for="micro"><span>Micro<small>Dis « répète » pour réentendre l'ordre, ou « je ne peux pas, c'est un sens unique » pour une autre direction. À télécharger une fois, 88 Mo, de préférence en Wi-Fi. Ta voix reste sur le téléphone.</small><small id="etatVoix" role="status" hidden></small></span><input type="checkbox" role="switch" id="micro"></label>
     <label class="reglage" for="camera"><span>Caméra<small>Vitesse, stops, sens interdits et feux, expérimental. Téléphone fixé, vue sur la route.</small></span><input type="checkbox" role="switch" id="camera"></label>
     <label class="reglage" for="tomtomAuto"><span>Recherche TomTom automatique<small>Cherche les limites de vitesse manquantes à l'ouverture de l'app et dans la liste des rues</small></span><input type="checkbox" role="switch" id="tomtomAuto"></label>
     <details><summary>Clé TomTom</summary><div class="cle"><label for="cleTomtom">Clé TomTom<small>Complète les limites de vitesse que la carte ne connaît pas. Une clé est déjà intégrée ; colles-en une autre seulement pour la remplacer. Ta position est envoyée à TomTom sur les rues concernées.</small></label>
@@ -105,7 +105,7 @@
   </div>
   <p id="micEtat" role="status"></p>
   <div class="duo gros"><button id="repeter" class="second">Répéter</button><button id="interdit" class="second">C'est interdit</button></div>
-  <button id="terminer" class="lien">Terminer le trajet</button>
+  <div class="duo gros bas"><button id="voirCarte" class="second">Afficher la carte</button><button id="terminer" class="lien">Terminer</button></div>
 </main>
 
 <main id="bilan" hidden>
@@ -127,6 +127,7 @@
 <script src="reseau.js"></script>
 <script src="moteur.js"></script>
 <script src="freinage.js"></script>
+<script src="vitesse.js"></script>
 <script src="ecoute.js"></script>
 <script src="parole.js"></script>
 <script src="examen.js"></script>

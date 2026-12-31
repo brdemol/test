@@ -21,7 +21,8 @@ class Freinage {
     if (!this.grav) this.grav = u;
     if (pdt(this.grav, u) / norme(this.grav) < .94) { this.grav = u; this.oublier(); this.M = []; this.lisse = null; } // téléphone bougé de plus de 20°
     else this.grav = this.grav.map((v, i) => v * .995 + u[i] * .005);
-    const k = pdt(a, u), h = a.map((v, i) => v - k * u[i]), dt = Math.min(.2, Math.max(.005, (t - this.tm) / 1000)), f = 1 - Math.exp(-dt / .3); this.tm = t;
+    this.avance = null; const k = pdt(a, u), h = a.map((v, i) => v - k * u[i]), dt = Math.min(.2, Math.max(.005, (t - this.tm) / 1000)), f = 1 - Math.exp(-dt / .3); this.tm = t;
+    const na = norme(this.axe); if (this.poids > 6 && na / this.poids > .7) this.avance = pdt(h, this.axe) / na; // accélération dans le sens de la marche
     this.lisse = this.lisse ? this.lisse.map((v, i) => v + (h[i] - v) * f) : h; // filtre les vibrations
     if (!this.M.length || t - this.M.at(-1).t >= 90) { this.M.push({ t, a: this.lisse }); while (t - this.M[0].t > 15000) this.M.shift(); }
   }

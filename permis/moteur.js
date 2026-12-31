@@ -293,6 +293,14 @@ class Examinateur {
     const suite = g.suite(v, g.branches(v)), b = this.options(v, 0, 5, true).L.filter(o => o.type !== 'R' && o.type !== 'T' && !o.piege && o.n === 1 && o.dist < 70 && isFinite(this.D[o.vers])).sort((p, q) => this.D[p.vers] - this.D[q.vers])[0];
     return b && !(suite && this.D[suite.o] < this.D[b.vers] + 300) ? { type: b.type, vers: b.vers } : null;
   }
+  // L'ordre en cours, redit d'après la position actuelle : « la deuxième rue » devient « la prochaine » une fois la première passée
+  redire() {
+    const o = this.ordre; if (!o || !this.cur) return null; const g = this.g, k = o.chemin.indexOf(this.cur.d);
+    if (o.puis && this.cur.d === o.vers) return { texte: `Ici, ${o.puis.type === 'D' ? 'à droite' : 'à gauche'}.`, puis: null };
+    if (o.type === 'R' && k >= o.entree) return { texte: `${ORD[o.n][0].toUpperCase() + ORD[o.n].slice(1)} sortie.`, puis: null };
+    const m = k >= 0 && (o.type === 'D' || o.type === 'G') && this.options(this.cur.d, this.cur.s, this.cur.vitesse, true).L.find(x => x.vers === o.vers && x.type === o.type);
+    return { texte: this.phrase(m ? { ...o, n: Math.min(o.n, m.n) } : o), puis: o.puis?.type || null };
+  }
   // Sur une longue rue, le prochain virage utile peut n'entrer dans le champ qu'après un moment
   nouvelleRue(t) {
     if (t < this.revoir) return false; this.revoir = t + 5000;
