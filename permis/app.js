@@ -13,16 +13,16 @@ const PARCOURS = [
   { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
   { v: 'tubize', t: 'De Tubize à Braine-le-Comte', nom: 'De Tubize à Braine-le-Comte', s: "Départ de Tubize, arrivée au centre d'examen. Les 6 villages : Hennuyères, Virginal, Ronquières, Arquennes, Feluy et Henripont. Si tu démarres ailleurs, l'app te guide d'abord vers Tubize." },
 ];
-const reg = { parcours: 'hasard', parCentre: false, itineraire: 'villages', depart: 'tubize', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, bipVitesse: true, montrerLimite: false, montrerFleches: false, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
+const reg = { parcours: 'hasard', parCentre: false, itineraire: 'villages', depart: 'tubize', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, bipVitesse: true, montrerLimite: false, montrerFleches: false, montrerConsignes: false, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
 if (!lire('limiteEnOption', false)) { reg.montrerLimite = false; ecrire('limiteEnOption', true); } // depuis la version 22, la limite n'est affichée que si on le demande
 $('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 20 ? ' class="mot long"' : p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
 for (const k of ['itineraire', 'depart', 'rayon', 'duree', 'pieges']) $(k).value = reg[k];
-for (const k of ['parCentre', 'bipVitesse', 'alerteVitesse', 'montrerLimite', 'montrerFleches', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
+for (const k of ['parCentre', 'bipVitesse', 'alerteVitesse', 'montrerLimite', 'montrerConsignes', 'montrerFleches', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
 const majReglages = () => {
   reg.parcours = document.querySelector('[name=parcours]:checked').value;
   for (const k of ['itineraire', 'depart', 'rayon', 'duree', 'pieges']) reg[k] = $(k).value;
-  for (const k of ['parCentre', 'bipVitesse', 'alerteVitesse', 'montrerLimite', 'montrerFleches', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
+  for (const k of ['parCentre', 'bipVitesse', 'alerteVitesse', 'montrerLimite', 'montrerConsignes', 'montrerFleches', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
   $('libre').hidden = reg.parcours !== 'libre'; $('tubize').hidden = reg.parcours !== 'tubize'; $('blocDomicile').hidden = reg.depart !== 'domicile'; $('blocCentre').hidden = ['libre', 'tubize'].includes(reg.parcours); $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
 };
 $('accueil').addEventListener('change', majReglages); majReglages();
@@ -247,7 +247,7 @@ let enchaine = ['', '']; // [ordre, second virage annoncé avec lui]
 function evenement(ev) {
   const el = $('conduite'), puis = ev.puis ? `Puis tout de suite ${ev.puis === 'D' ? 'à droite' : 'à gauche'}.` : '';
   if (ev.genre === 'ordre' || ev.genre === 'rappel') {
-    if (ev.genre === 'ordre') { dernier = ev.texte; el.classList.remove('danger'); afficher(ev.fleche === 'R' ? rond(ev.n) : FL[ev.fleche], ev.texte + (puis && ' ' + puis), ''); enchaine = [ev.texte, puis]; el.classList.toggle('deux', !!puis); }
+    if (ev.genre === 'ordre') { dernier = ev.texte; el.classList.remove('danger'); afficher(ev.fleche === 'R' ? rond(ev.n) : FL[ev.fleche], ev.texte + (puis && ' ' + puis), ''); enchaine = [ev.texte, puis]; el.classList.toggle('deux', !!puis && reg.montrerConsignes); }
     parler(ev.texte); if (puis) parler(puis); S.attendVoix = Date.now() + 6000; if (ev.genre === 'ordre') attendreRefus(true); // après chaque ordre, quel qu'il soit : ni le bouton ni le micro ne doivent trahir les pièges
   } else if (ev.genre === 'reponse') { dernier = ev.texte; afficher(null, ev.texte, ''); parler(ev.texte, true); }
   else if (ev.genre === 'approche' || ev.genre === 'centre') { if (!S.ex.ordre) { dernier = ev.texte; afficher(null, ev.texte, ''); } parler(ev.texte); }
@@ -270,7 +270,9 @@ function refuser(touche) {
 function etatMicro(e) { $('micEtat').textContent = e === 'ecoute' ? 'Je vous écoute' : e === 'charge' ? 'Le micro se prépare…' : e === 'bloque' ? 'Micro indisponible, utilisez le bouton' : ''; }
 function attendreRefus(oui) { clearTimeout(S?.finEcoute); if (oui) S.micro?.ecouter(); else if (S) S.finEcoute = setTimeout(() => S?.micro?.arreter(), 8000); }
 $('interdit').onclick = () => refuser(true); // toujours actif et identique : un bouton grisé dirait que la rue est permise
-function afficher(fl, phrase, info) { if (!reg.montrerFleches && fl !== FL.X) fl = null; $('fleche').innerHTML = fl || ''; $('fleche').style.display = fl ? '' : 'none'; $('phrase').textContent = phrase; $('info').textContent = info; }
+const SANS_VOIX = /^(Signal|Recherche|Route inconnue|Trajet d'essai|Attention)/; // états et dangers : toujours écrits
+function afficher(fl, phrase, info) { if (!reg.montrerConsignes && !SANS_VOIX.test(phrase)) phrase = 'Écoutez la consigne'; // toujours le même texte : il ne trahit rien
+  if (!reg.montrerFleches && fl !== FL.X) fl = null; $('fleche').innerHTML = fl || ''; $('fleche').style.display = fl ? '' : 'none'; $('phrase').textContent = phrase; $('info').textContent = info; }
 
 /* ---------- Vitesse ---------- */
 function limite() {
