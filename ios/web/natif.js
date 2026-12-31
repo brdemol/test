@@ -31,11 +31,13 @@ poser(navigator, 'wakeLock', { request: async () => { dire('veille', { oui: true
 const sons = new Map(); let nSon = 0;
 recus.son = ({ id, ok }) => { const f = sons.get(id); sons.clear(); f?.(ok); };
 window.Audio = class {
+  constructor(src = '') { this.src = src; this.effet = !!src; } // un son donné d'avance est un bruitage : il ne coupe pas la voix
   async play() {
+    if (this.effet) { if (!this.muted) await demander('bruit', { son: this.src.split(',')[1] }); return; }
     const [, type, b] = /^data:audio\/(\w+);base64,(.*)$/s.exec(this.src) || []; if (type === 'wav') return; // silence de déblocage, inutile ici
     const id = ++nSon; sons.clear(); sons.set(id, ok => ok ? this.onended?.() : this.onerror?.()); await demander('jouer', { id, son: b });
   }
-  pause() { sons.clear(); dire('taire'); }
+  pause() { if (this.effet) return; sons.clear(); dire('taire'); }
 };
 window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
 poser(window, 'speechSynthesis', {

@@ -13,18 +13,20 @@ const PARCOURS = [
   { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
   { v: 'tubize', t: 'De Tubize à Braine-le-Comte', nom: 'De Tubize à Braine-le-Comte', s: "Départ de Tubize, arrivée au centre d'examen. Les 6 villages : Hennuyères, Virginal, Ronquières, Arquennes, Feluy et Henripont. Si tu démarres ailleurs, l'app te guide d'abord vers Tubize." },
 ];
-const reg = { parcours: 'hasard', parCentre: false, itineraire: 'villages', depart: 'tubize', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, montrerLimite: true, montrerFleches: false, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
+const reg = { parcours: 'hasard', parCentre: false, itineraire: 'villages', depart: 'tubize', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, bipVitesse: true, montrerLimite: false, montrerFleches: false, montrerConsignes: false, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
+if (!lire('limiteEnOption', false)) { reg.montrerLimite = false; ecrire('limiteEnOption', true); } // depuis la version 22, la limite n'est affichée que si on le demande
 $('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 20 ? ' class="mot long"' : p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
 for (const k of ['itineraire', 'depart', 'rayon', 'duree', 'pieges']) $(k).value = reg[k];
-for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'montrerFleches', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
+for (const k of ['parCentre', 'bipVitesse', 'alerteVitesse', 'montrerLimite', 'montrerConsignes', 'montrerFleches', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
 const majReglages = () => {
   reg.parcours = document.querySelector('[name=parcours]:checked').value;
   for (const k of ['itineraire', 'depart', 'rayon', 'duree', 'pieges']) reg[k] = $(k).value;
-  for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'montrerFleches', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
+  for (const k of ['parCentre', 'bipVitesse', 'alerteVitesse', 'montrerLimite', 'montrerConsignes', 'montrerFleches', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
   $('libre').hidden = reg.parcours !== 'libre'; $('tubize').hidden = reg.parcours !== 'tubize'; $('blocDomicile').hidden = reg.depart !== 'domicile'; $('blocCentre').hidden = ['libre', 'tubize'].includes(reg.parcours); $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
 };
 $('accueil').addEventListener('change', majReglages); majReglages();
+$('bipVitesse').addEventListener('change', e => { if (e.target.checked) bouche.bip(); });
 const montrer = id => { for (const m of ['accueil', 'rues', 'calibrage', 'conduite', 'bilan']) $(m).hidden = m !== id; scrollTo(0, 0); };
 const erreur = t => { $('erreur').textContent = t; $('erreur').hidden = !t; if (t) $('erreur').scrollIntoView({ block: 'center' }); };
 const hist = () => { const H = lire('trajets', []); $('historique').hidden = !H.length; $('historique').querySelector('ul').replaceChildren(...H.slice(0, 10).map(h => { const li = el('li'), R = h.id && lire('rapports', []).find(r => r.id === h.id), c = R ? el('button', h.titre) : li; if (R) { c.onclick = () => montrerBilan(R, true); li.append(c); } else li.textContent = h.titre; c.append(el('small', h.detail)); return li; })); };
@@ -194,7 +196,7 @@ const carte = new Carte($('carteGps'), G, () => estSombre() ? { fond: '#1b1d22',
 // Seconde page du trajet : la carte, ouverte et fermée avec le même bouton
 $('voirCarte').onclick = () => { const o = $('conduite').classList.toggle('aveccarte'); $('voirCarte').textContent = o ? 'Masquer la carte' : 'Afficher la carte'; if (o) carte.demarrer(); else carte.arreter(); scrollTo(0, 0); };
 async function demarrer(simu, flux) {
-  erreur(''); majReglages(); bouche.debloquer();
+  erreur(''); majReglages(); bouche.debloquer(); if (reg.bipVitesse) bouche.bip(true);
   if (!simu && !navigator.geolocation) return flux?.getTracks().forEach(t => t.stop()), montrer('accueil'), erreur("Ce navigateur ne donne pas accès au GPS. Ouvre l'application dans Safari.");
   const tz = reg.parcours !== 'tubize' ? '' : TRAJETS[reg.itineraire] ? reg.itineraire : 'villages', libre = reg.parcours === 'libre', c = libre || tz ? 0 : reg.parcours === 'hasard' ? 1 + Math.floor(Math.random() * 8) : +reg.parcours;
   const dom = tz && reg.depart === 'domicile' ? domicile() : null; if (tz && reg.depart === 'domicile' && !dom) { flux?.getTracks().forEach(t => t.stop()); montrer('accueil'); majDomicile('Enregistre d\'abord ton adresse.'); $('adresse').focus(); return; }
@@ -207,7 +209,7 @@ async function demarrer(simu, flux) {
   if (!simu) { // détecteur de mouvement : l'iPhone demande l'autorisation au moment du toucher
     S.frein = new Freinage(f => { if (f.niveau !== 'doux' && S && !S.ex.fini) { const t = f.niveau === 'brusque' ? 'Freinage brusque' : 'Freinage un peu fort'; $('info').textContent = t; setTimeout(() => { if ($('info').textContent === t) $('info').textContent = ''; }, 5000); } });
     const D = window.DeviceMotionEvent; S.ecoute = e => { if (!S?.frein) return; const t = performance.now(); S.frein.mouvement(e.acceleration, e.accelerationIncludingGravity, S.temps ? t + S.temps : 0); S.vit.mouvement(S.frein.avance, t); };
-    S.vit = new Vitesse(); S.affVit = setInterval(() => { if (S?.vit && S.positions && !document.hidden) $('vit').firstElementChild.textContent = S.vit.kmh(performance.now()); }, 200);
+    S.vit = new Vitesse(); S.affVit = setInterval(() => { if (!S?.vit || !S.positions) return; const k = S.vit.kmh(performance.now()); $('vit').firstElementChild.textContent = k; bipVitesse(k); }, 200);
     if (D) (D.requestPermission ? D.requestPermission() : Promise.resolve('granted')).then(x => { if (x === 'granted' && S?.ecoute) addEventListener('devicemotion', S.ecoute); }).catch(() => {});
   }
   montrer('conduite'); $('conduite').className = ''; carte.but = null; $('voirCarte').textContent = 'Afficher la carte'; dernier = ''; afficher(null, simu ? "Trajet d'essai" : 'Recherche du GPS…', ''); $('cam').hidden = true; majBande(0); $('etapes').textContent = ''; $('chrono').textContent = '';
@@ -245,7 +247,7 @@ let enchaine = ['', '']; // [ordre, second virage annoncé avec lui]
 function evenement(ev) {
   const el = $('conduite'), puis = ev.puis ? `Puis tout de suite ${ev.puis === 'D' ? 'à droite' : 'à gauche'}.` : '';
   if (ev.genre === 'ordre' || ev.genre === 'rappel') {
-    if (ev.genre === 'ordre') { dernier = ev.texte; el.classList.remove('danger'); afficher(ev.fleche === 'R' ? rond(ev.n) : FL[ev.fleche], ev.texte + (puis && ' ' + puis), ''); enchaine = [ev.texte, puis]; el.classList.toggle('deux', !!puis); }
+    if (ev.genre === 'ordre') { dernier = ev.texte; el.classList.remove('danger'); afficher(ev.fleche === 'R' ? rond(ev.n) : FL[ev.fleche], ev.texte + (puis && ' ' + puis), ''); enchaine = [ev.texte, puis]; el.classList.toggle('deux', !!puis && reg.montrerConsignes); }
     parler(ev.texte); if (puis) parler(puis); S.attendVoix = Date.now() + 6000; if (ev.genre === 'ordre') attendreRefus(true); // après chaque ordre, quel qu'il soit : ni le bouton ni le micro ne doivent trahir les pièges
   } else if (ev.genre === 'reponse') { dernier = ev.texte; afficher(null, ev.texte, ''); parler(ev.texte, true); }
   else if (ev.genre === 'approche' || ev.genre === 'centre') { if (!S.ex.ordre) { dernier = ev.texte; afficher(null, ev.texte, ''); } parler(ev.texte); }
@@ -268,7 +270,9 @@ function refuser(touche) {
 function etatMicro(e) { $('micEtat').textContent = e === 'ecoute' ? 'Je vous écoute' : e === 'charge' ? 'Le micro se prépare…' : e === 'bloque' ? 'Micro indisponible, utilisez le bouton' : ''; }
 function attendreRefus(oui) { clearTimeout(S?.finEcoute); if (oui) S.micro?.ecouter(); else if (S) S.finEcoute = setTimeout(() => S?.micro?.arreter(), 8000); }
 $('interdit').onclick = () => refuser(true); // toujours actif et identique : un bouton grisé dirait que la rue est permise
-function afficher(fl, phrase, info) { if (!reg.montrerFleches && fl !== FL.X) fl = null; $('fleche').innerHTML = fl || ''; $('fleche').style.display = fl ? '' : 'none'; $('phrase').textContent = phrase; $('info').textContent = info; }
+const SANS_VOIX = /^(Signal|Recherche|Route inconnue|Trajet d'essai|Attention)/; // états et dangers : toujours écrits
+function afficher(fl, phrase, info) { if (!reg.montrerConsignes && !SANS_VOIX.test(phrase)) phrase = 'Écoutez la consigne'; // toujours le même texte : il ne trahit rien
+  if (!reg.montrerFleches && fl !== FL.X) fl = null; $('fleche').innerHTML = fl || ''; $('fleche').style.display = fl ? '' : 'none'; $('phrase').textContent = phrase; $('info').textContent = info; }
 
 /* ---------- Vitesse ---------- */
 function limite() {
@@ -284,6 +288,13 @@ function vitesse(v, p) {
     S.exces.max = Math.max(S.exces.max, kmh);
     if (!S.exces.dit && S.t - S.exces.t >= 3000) { S.exces.dit = true; if (reg.alerteVitesse && S.t - S.derniereVit > 15000) { S.derniereVit = S.t; parler(reg.montrerLimite ? `Attention, ${l.v}.` : 'Attention à votre vitesse.'); } }
   } else if (S.exces) cloreExces();
+}
+// Un bruit dès que la vitesse affichée passe au-dessus de la limite, une fois par dépassement
+function bipVitesse(k) {
+  const l = S.ex.cur && S.ex.nbc >= 3 && !S.ex.fini ? limite().v : 0, t = performance.now(), b = S.bip ||= { l: 0, depuis: t, arme: true, sous: t };
+  if (l !== b.l) { b.l = l; b.depuis = t; b.arme = true; } // la limite doit tenir 1,5 s : la carte hésite parfois à un carrefour
+  if (!l || k <= l) { if (k <= l - 3 || t - b.sous > 3000) b.arme = true; return; }
+  b.sous = t; if (b.arme && t - b.depuis > 1500) { b.arme = false; if (reg.bipVitesse) bouche.bip(); }
 }
 function cloreExces() { const e = S.exces; S.exces = null; if (e && S.t - e.t >= 3000) S.faits.push({ g: 'vitesse', t: `${Math.round(e.max)} km/h pour ${e.lim}`, d: `${e.rue || 'Rue sans nom'}, limite selon ${e.source}`, xy: e.xy, plus: e.max - e.lim, tt: e.source === 'TomTom' }); }
 function majBande(v) { $('carteLim').hidden = !reg.montrerLimite; $('vit').firstElementChild.textContent = S?.vit?.G.length ? S.vit.kmh(performance.now()) : Math.round(v * 3.6); const l = S && S.ex.cur ? limite().v : 0; $('lim').firstElementChild.textContent = l || '?'; $('lim').classList.toggle('inconnue', !l); }

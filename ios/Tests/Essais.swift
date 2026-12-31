@@ -77,7 +77,22 @@ final class Essais: XCTestCase {
         print("SYNTHESE", l ?? "", "voix françaises", v.count, "témoin démarre", parle, "finit", !temoin.isSpeaking)
     }
 
+    @MainActor func test5Bip() async throws {
+        _ = try await js("""
+        const c = await (await fetch('ordres/claire.json')).json(), a = window.essaiVoix = new Audio(); a.src = 'data:audio/mpeg;base64,' + Object.values(c)[0];
+        window.essaiFini = false; a.onended = () => { window.essaiFini = true; }; await a.play(); window.essaiParole = new Voix.Parole(); await essaiParole.bip(true)
+        """)
+        let son = try await ecran.son
+        XCTAssertNil(son.effet, "un bip muet ne doit rien jouer")
+        _ = try await js("await essaiParole.bip()")
+        XCTAssertEqual(son.effet?.duration ?? 0, 0.42, accuracy: 0.05)
+        try await attendre("window.essaiFini", 15) // la phrase en cours va jusqu'au bout
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNil(son.effet)
+    }
+
     @MainActor func test3Trajet() async throws {
+        _ = try await js("for (const k of ['montrerConsignes', 'montrerLimite']) { const c = document.getElementById(k); if (!c.checked) c.click(); }")
         _ = try await js("document.getElementById('p-5').click(); document.getElementById('demarrer').click()")
         try await attendre("!document.getElementById('conduite').hidden")
         XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled)

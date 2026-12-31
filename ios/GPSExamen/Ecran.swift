@@ -5,7 +5,7 @@ import WebKit
 final class Ecran: UIViewController, WKScriptMessageHandlerWithReply, WKUIDelegate, WKNavigationDelegate {
     static let accueil = URL(string: "gpsexamen://app/index.html")!
     private(set) var vue: WKWebView!
-    private let son = Son()
+    let son = Son()
     private let position = Position()
     private lazy var micro = Micro(son: son)
     private var barreClaire = false
@@ -57,6 +57,8 @@ final class Ecran: UIViewController, WKScriptMessageHandlerWithReply, WKUIDelega
         case "veille": UIApplication.shared.isIdleTimerDisabled = d["oui"] as? Bool == true
         case "jouer":
             guard let id = d["id"] as? Int, let b = d["son"] as? String, let x = Data(base64Encoded: b), son.jouer(id, x) else { return repondre(nil, "son illisible") }
+        case "bruit":
+            guard let b = d["son"] as? String, let x = Data(base64Encoded: b), son.bruit(x) else { return repondre(nil, "son illisible") }
         case "lire": son.lire(d["id"] as? Int ?? 0, d["texte"] as? String ?? "")
         case "taire": son.taire()
         case "microEtat": return repondre(Micro.pret, nil)

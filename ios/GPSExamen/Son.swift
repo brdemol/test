@@ -4,6 +4,7 @@ import AVFoundation
 final class Son: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
     var fini: (Int, Bool) -> Void = { _, _ in }
     private var lecteur: AVAudioPlayer?
+    private(set) var effet: AVAudioPlayer? // bip d'excès de vitesse, joué par-dessus la voix
     private let synthese = AVSpeechSynthesizer()
     private var phrase: AVSpeechUtterance?
     private var numero = 0
@@ -39,7 +40,7 @@ final class Son: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
         repos?.cancel()
         guard !avecMicro else { return }
         let r = DispatchWorkItem { [weak self] in
-            guard let self, !avecMicro, lecteur == nil, phrase == nil else { return }
+            guard let self, !avecMicro, lecteur == nil, phrase == nil, effet == nil else { return }
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
         repos = r
@@ -51,6 +52,14 @@ final class Son: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
         guard let l = try? AVAudioPlayer(data: donnees) else { return false }
         l.delegate = self; lecteur = l; numero = id
         if !l.play() { lecteur = nil; rendreLeSon(); return false }
+        return true
+    }
+
+    func bruit(_ donnees: Data) -> Bool {
+        prendreLeSon()
+        guard let l = try? AVAudioPlayer(data: donnees) else { rendreLeSon(); return false }
+        l.delegate = self; effet = l
+        if !l.play() { effet = nil; rendreLeSon(); return false }
         return true
     }
 
@@ -70,6 +79,7 @@ final class Son: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
     }
 
     func audioPlayerDidFinishPlaying(_ l: AVAudioPlayer, successfully ok: Bool) {
+        if l === effet { effet = nil; return rendreLeSon() }
         guard l === lecteur else { return }
         lecteur = nil; rendreLeSon(); fini(numero, ok)
     }
