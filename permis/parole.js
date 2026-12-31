@@ -16,6 +16,14 @@ class Parole {
   get parle() { return !!this.encours && Date.now() < this.encours.fin; }
   // L'iPhone n'autorise le son qu'après un toucher : à appeler pendant ce toucher
   debloquer() { if (this.pretSon) return; this.pretSon = true; if (!this.encours) { this.son.src = SILENCE; this.son.play().catch(() => { this.pretSon = false; }); } }
+  // Bruit d'excès de vitesse : deux notes brèves, sur un lecteur à part pour ne pas couper un ordre
+  bip(muet) {
+    if (!this.lecteurBip) { const n = 8000 * .42 | 0, o = new Uint8Array(44 + n), d = new DataView(o.buffer), m = (p, s) => { for (let i = 0; i < s.length; i++) o[p + i] = s.charCodeAt(i); };
+      m(0, 'RIFF'); d.setUint32(4, 36 + n, true); m(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); m(36, 'data'); d.setUint32(40, n, true);
+      for (let i = 0; i < n; i++) { const t = i / 8000, u = t < .16 ? t : t - .22, a = u >= 0 && u < .16 ? Math.min(1, u / .008, (.16 - u) / .03) : 0; o[44 + i] = 128 + 105 * a * Math.sin(6.2832 * (t < .2 ? 988 : 1319) * t); }
+      let s = ''; for (const x of o) s += String.fromCharCode(x); this.lecteurBip = new Audio('data:audio/wav;base64,' + btoa(s)); this.lecteurBip.preload = 'auto'; }
+    const b = this.lecteurBip; b.muted = !!muet; b.currentTime = 0; return b.play().catch(() => {});
+  }
   dire(t, urgent) {
     if (!t) return; if (urgent) this.taire(); if (this.encours && !this.parle) this.suivant(this.encours); // voix restée bloquée
     this.file.push(t); if (!this.encours) this.suivant();
