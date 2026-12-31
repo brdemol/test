@@ -3,7 +3,7 @@ import UIKit
 @main
 final class Application: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        let c = UISceneConfiguration(name: "Principale", sessionRole: session.role)
+        let c = UISceneConfiguration(name: nil, sessionRole: session.role)
         c.delegateClass = Scene.self
         return c
     }

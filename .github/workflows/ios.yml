@@ -30,6 +30,7 @@ jobs:
           R=0; xcodebuild -project GPSExamen.xcodeproj -scheme GPSExamen -destination "id=$ID" -derivedDataPath /tmp/simu -parallel-testing-enabled NO test-without-building | grep -vE '^\s*$|IDETest|DVT' | tail -120 || R=$?
           kill %1 || true
           mkdir -p /tmp/photos; cp "$(xcrun simctl get_app_container "$ID" be.brdemol.gpsexamen data)"/Documents/*.png /tmp/photos/ || true
+          for f in /tmp/photos/*.png; do sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out /tmp/p.jpg >/dev/null; echo "PHOTO $(basename "$f" .png) $(base64 -i /tmp/p.jpg | tr -d '\n')"; done
           exit $R
       - if: always()
         uses: actions/upload-artifact@v4

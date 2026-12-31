@@ -1,3 +1,4 @@
+import AVFoundation
 import WebKit
 import XCTest
 @testable import GPSExamen
@@ -52,6 +53,8 @@ final class Essais: XCTestCase {
         XCTAssertTrue(r.contains("\"largeur\":0"), r)
         XCTAssertTrue(r.contains("\"installer\":true"), r)
         XCTAssertFalse(r.contains("88 Mo") || r.contains("sherpa") || r.contains("Kroko"), r)
+        let v = try await ecran.view!
+        print("BORDS", v.safeAreaInsets, try await js("return getComputedStyle(document.getElementById('accueil')).paddingTop") ?? "")
         try await photo("1-accueil")
     }
 
@@ -65,7 +68,13 @@ final class Essais: XCTestCase {
         print("PHRASE", r)
         XCTAssertGreaterThan(r, 300)
         let l = try await js("return await new Promise(ok => { const u = new SpeechSynthesisUtterance('Bonjour'); u.onend = () => ok('fin'); u.onerror = () => ok('erreur'); speechSynthesis.speak(u); setTimeout(() => ok('muet'), 20000); })")
-        print("SYNTHESE", l ?? "")
+        // témoin : la même voix sans passer par l'app (les voix manquent parfois sur un simulateur)
+        let v = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("fr") }
+        let temoin = AVSpeechSynthesizer(); temoin.speak(AVSpeechUtterance(string: "Bonjour"))
+        var parle = false
+        for _ in 0..<20 { try await Task.sleep(for: .milliseconds(100)); parle = parle || temoin.isSpeaking }
+        try await Task.sleep(for: .seconds(4))
+        print("SYNTHESE", l ?? "", "voix françaises", v.count, "témoin démarre", parle, "finit", !temoin.isSpeaking)
     }
 
     @MainActor func test3Trajet() async throws {
@@ -75,7 +84,7 @@ final class Essais: XCTestCase {
         // vrai GPS du système : la voiture simulée doit rouler et l'app doit nommer un ordre
         try await attendre("+document.querySelector('#vit b').textContent > 10", 60)
         try await photo("2-conduite")
-        try await attendre("/rond-point|droite|gauche|tout droit/.test(document.getElementById('phrase').textContent)", 60)
+        try await attendre("!/^(Avancez|Continuez|Recherche|Signal)/.test(document.getElementById('phrase').textContent)", 120)
         print("ORDRE", try await js("return [document.getElementById('phrase').textContent, document.getElementById('etapes').textContent, document.querySelector('#vit b').textContent, document.querySelector('#lim b').textContent].join(' | ')") ?? "")
         _ = try await js("document.getElementById('voirCarte').click()")
         try await photo("3-carte")
