@@ -23,6 +23,9 @@
     <h2>Circuit</h2>
     <div id="parcours" role="radiogroup" aria-label="Circuit"></div>
     <p id="detail" aria-live="polite"></p>
+    <div id="tubize" class="ligne" hidden>
+      <label for="trajet">Itinéraire<select id="trajet"><option value="hasard" selected>Au hasard</option><option value="direct">Le plus direct</option><option value="hennuyeres">Par Hennuyères</option><option value="rebecq">Par Quenast et Rebecq</option><option value="ronquieres">Par Virginal et Ronquières</option></select></label>
+    </div>
     <div id="libre" class="ligne" hidden>
       <label for="rayon">Zone<select id="rayon"><option value="2000">Ville</option><option value="5000" selected>Ville et villages</option><option value="8500">Jusqu'à 8 km</option></select></label>
       <label for="duree">Durée<select id="duree"><option value="20">20 min</option><option value="30" selected>30 min</option><option value="45">45 min</option><option value="60">1 h</option></select></label>
@@ -57,7 +60,7 @@
   <p class="lieu" id="bilanRues"></p>
   <div class="carte">
     <input id="cherche" type="search" placeholder="Chercher une rue ou un village" aria-label="Chercher une rue ou un village" autocomplete="off">
-    <select id="zoneRues" aria-label="Zone"><option value="2500">Ville de Braine-le-Comte</option><option value="5000">Ville et villages proches</option><option value="9500">Toute la zone, 9 km</option></select>
+    <select id="zoneRues" aria-label="Zone"><option value="2500">Ville de Braine-le-Comte</option><option value="5000">Ville et villages proches</option><option value="9500">Jusqu'à 9 km</option><option value="13500">Toute la zone, avec Tubize</option></select>
     <div id="filtres" role="group" aria-label="Filtrer"></div>
   </div>
   <div class="carte" id="balayage"><p id="etatBalayage" role="status"></p><progress id="avance" max="1" value="0" hidden></progress><button id="balayer">Chercher avec TomTom</button></div>

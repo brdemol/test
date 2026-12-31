@@ -179,26 +179,34 @@ const CIRCUITS = [
   [['Square de la Liberté'], ['Grand Place'], ['Rue des Postes', "Rue de l'Enseignement"]],
   [['Rue du Nord'], ['Rue Latérale'], ["Rue d'Italie", 'Rue Neuve']],
 ];
+// De Tubize au centre d'examen : villages à traverser, dans l'ordre
+const TUBIZE = { x: 5290, y: 9250, r: 900 };
+const TRAJETS = {
+  direct: [],
+  hennuyeres: [{ x: 2937, y: 3191, r: 400 }],
+  rebecq: [{ x: 1969, y: 6771, r: 400 }, { x: 196, y: 5907, r: 400 }],
+  ronquieres: [{ x: 5652, y: 3512, r: 400 }, { x: 6608, y: -174, r: 400 }],
+};
 const ORD = ['', 'première', 'deuxième', 'troisième', 'quatrième', 'cinquième', 'sixième', 'septième', 'huitième'];
 
-/* L'examinateur. options : { circuit: 1..8 | 0, centre: passer d'abord par le centre d'examen, rayon, duree (min), pieges: 0..1, hasard } */
+/* L'examinateur. options : { circuit: 1..8 | 0, centre: passer d'abord par le centre d'examen, trajet: clé de TRAJETS (de Tubize au centre d'examen), rayon, duree (min), pieges: 0..1, hasard } */
 class Examinateur {
   constructor(g, options, emettre) {
     this.g = g; this.o = { circuit: 0, rayon: 2500, duree: 30, pieges: .5, hasard: Math.random, ...options }; this.emettre = emettre;
     this.calage = new Calage(g); this.passages = new Map(); this.refuses = new Map(); this.ordre = null; this.attente = null; this.fini = false;
     this.stats = { ordres: 0, pieges: 0, evites: 0, tombes: 0, manques: 0, justifies: 0, distance: 0 }; this.trace = []; this.points = [];
-    this.etapes = this.o.circuit ? CIRCUITS[this.o.circuit - 1].map(e => e.slice()) : null; this.etape = 0;
-    this.retour = false; this.approche = false; this.cur = null; this.nb = 0; this.dernierDit = -1e9; this.hors = 0; this.contre = 0; this.feuVu = null;
+    this.etapes = this.o.circuit ? CIRCUITS[this.o.circuit - 1].map(e => e.slice()) : this.o.trajet ? TRAJETS[this.o.trajet].map(p => [p]) : null; this.etape = 0;
+    this.retour = !!this.etapes && !this.etapes.length; this.approche = false; this.cur = null; this.nb = 0; this.dernierDit = -1e9; this.hors = 0; this.contre = 0; this.feuVu = null;
   }
   alea() { return this.o.hasard(); }
   choisirCible() {
     const g = this.g; let C;
     if (this.retour || this.approche) {
-      const [x, y] = this.o.circuit ? CENTRE_EXAMEN : this.depart;
+      const [x, y] = this.approche && this.o.trajet ? [TUBIZE.x, TUBIZE.y] : this.o.circuit || this.o.trajet ? CENTRE_EXAMEN : this.depart;
       C = g.proches(x, y, 150).filter(c => g.t[c.i].genre === 0 && (g.t[c.i].coeur[0] || g.t[c.i].coeur[1])).sort((a, b) => a.q - b.q).slice(0, 1).flatMap(c => [2 * c.i, 2 * c.i + 1]);
       if (!C.length) C = g.rue('Grand Place');
       this.arrivee = [x, y];
-    } else if (this.etapes) C = this.etapes[this.etape].flatMap(n => g.rue(n));
+    } else if (this.etapes) C = this.etapes[this.etape].flatMap(n => n.r ? g.proches(n.x, n.y, n.r / 2).filter(c => g.t[c.i].genre === 0).flatMap(c => [2 * c.i, 2 * c.i + 1].filter(d => g.coeur(d))) : g.rue(n));
     else {
       const [cx, cy] = g.R.centre, L = [];
       g.t.forEach((e, i) => { for (const s of [0, 1]) if (e.coeur[s] && !e.rond && e.len > 40 && Math.hypot(e.p[0][0] - cx, e.p[0][1] - cy) < this.o.rayon && !this.passages.get(i)) L.push(2 * i + s); });
@@ -260,8 +268,9 @@ class Examinateur {
     const attendre = P.fin != null && isFinite(this.D[P.fin]) ? P.dist - g.e(P.fin).len + this.D[P.fin] : Infinity;
     const min = Math.min(attendre, ...L.map(o => o.cout));
     // plus une étape dure, plus on va droit au but
-    const tau = this.retour || this.approche ? 60 : 30 + 270 * Math.exp(-(t - this.depuisCible) / 180000), nouv = o => 1 / (1 + (this.passages.get(o.vers >> 1) || 0)) ** 1.5;
-    const pieges = this.retour || this.sansPiege ? [] : L.filter(o => o.piege && !o.double && o.n <= 2 && o.cout < min + 200 + 2 * tau && t - (this.passages.get('p' + (o.vers >> 1)) ?? -1e9) > 600000);
+    const fin = this.retour && !(this.o.trajet && Math.hypot(this.trace.at(-1)[0] - this.arrivee[0], this.trace.at(-1)[1] - this.arrivee[1]) > 2500); // depuis Tubize, la dernière étape est longue : pièges et détours y restent possibles
+    const tau = fin || this.approche ? 60 : 30 + 270 * Math.exp(-(t - this.depuisCible) / 180000), nouv = o => 1 / (1 + (this.passages.get(o.vers >> 1) || 0)) ** 1.5;
+    const pieges = fin || this.sansPiege ? [] : L.filter(o => o.piege && !o.double && o.n <= 2 && o.cout < min + 200 + 2 * tau && t - (this.passages.get('p' + (o.vers >> 1)) ?? -1e9) > 600000);
     let choix = null;
     if (pieges.length && this.alea() < this.o.pieges) choix = pieges[Math.floor(this.alea() * pieges.length)];
     else {
@@ -293,20 +302,20 @@ class Examinateur {
     if (!m) { if (++this.hors === 8) this.emettre({ genre: 'hors', texte: 'Position en dehors des rues connues.', t }); this.cur = null; return null; }
     if (this.hors >= 8) this.emettre({ genre: 'dedans', texte: '', t }); this.hors = 0;
     if (this.debut == null) { this.debut = t; this.depart = [x, y];
-      this.approche = !!(this.o.centre && this.o.circuit) && Math.hypot(x - CENTRE_EXAMEN[0], y - CENTRE_EXAMEN[1]) > 150; this.choisirCible();
-      if (this.approche) this.emettre({ genre: 'approche', texte: "Je vous guide d'abord vers le centre d'examen.", t }); }
+      this.approche = this.o.trajet ? Math.hypot(x - TUBIZE.x, y - TUBIZE.y) > 1800 : !!(this.o.centre && this.o.circuit) && Math.hypot(x - CENTRE_EXAMEN[0], y - CENTRE_EXAMEN[1]) > 150; this.choisirCible();
+      if (this.approche) this.emettre({ genre: 'approche', texte: this.o.trajet ? "Je vous guide d'abord vers Tubize." : "Je vous guide d'abord vers le centre d'examen.", t }); }
     const meme = this.cand === m.d; this.cand = m.d; this.nbc = meme ? this.nbc + 1 : 1;
     // changement de rue confirmé par deux positions
     if (!this.cur || m.d === this.cur.d || this.nbc >= 2) {
       const change = !this.cur || this.cur.d !== m.d; this.cur = m;
       if (change) { this.passages.set(m.d >> 1, (this.passages.get(m.d >> 1) || 0) + 1); this.depuis = t; this.surNouvelle(t); }
     }
-    if (this.approche && Math.hypot(x - this.arrivee[0], y - this.arrivee[1]) < 90) { this.approche = false; this.choisirCible(); this.emettre({ genre: 'centre', texte: "Vous êtes au centre d'examen. Le circuit commence.", t }); }
+    if (this.approche && Math.hypot(x - this.arrivee[0], y - this.arrivee[1]) < (this.o.trajet ? TUBIZE.r : 90)) { this.approche = false; this.choisirCible(); this.emettre({ genre: 'centre', texte: this.o.trajet ? 'Vous êtes à Tubize. Le trajet commence.' : "Vous êtes au centre d'examen. Le circuit commence.", t }); }
     this.verifierEtape(x, y, t); this.sensInterdit(m, t); this.feux(x, y, m, t);
     if (this.fini) return this.cur;
     this.suivreOrdre(t);
-    if (!this.o.circuit && !this.retour && t - this.debut > this.o.duree * 60000) { this.retour = true; this.choisirCible(); this.emettre({ genre: 'retour', texte: '', t }); }
-    if (this.retour && Math.hypot(x - this.arrivee[0], y - this.arrivee[1]) < 90) { this.terminer(t); return this.cur; }
+    if (!this.etapes && !this.retour && t - this.debut > this.o.duree * 60000) { this.retour = true; this.choisirCible(); this.emettre({ genre: 'retour', texte: '', t }); }
+    if (this.retour && !this.approche && Math.hypot(x - this.arrivee[0], y - this.arrivee[1]) < 90) { this.terminer(t); return this.cur; }
     if (!this.ordre && t - this.dernierDit > 2500 && this.nbc >= 2 && !this.g.e(this.cur.d).rond && (this.attente == null || this.attente !== this.cur.d)) { this.attente = null; if (m.vitesse > 1.5 || this.stats.ordres === 0) this.planifier(t); }
     return this.cur;
   }
@@ -315,7 +324,7 @@ class Examinateur {
   verifierEtape(x, y, t) {
     if (!this.etapes || this.retour || this.approche) return;
     const E = this.etapes[this.etape], vues = new Set(this.g.proches(x, y, 14).filter(c => this.cible.has(2 * c.i)).map(c => this.g.t[c.i].nom));
-    const reste = E.filter(n => !vues.has(n)); if (reste.length === E.length) return;
+    const reste = E.filter(n => n.r ? Math.hypot(x - n.x, y - n.y) > n.r : !vues.has(n)); if (reste.length === E.length) return;
     this.etapes[this.etape] = reste;
     if (!reste.length) { this.etape++; this.emettre({ genre: 'etape', texte: '', n: this.etape, t }); if (this.etape >= this.etapes.length) this.retour = true; }
     this.choisirCible();
@@ -428,6 +437,6 @@ class Simulateur {
   }
 }
 
-const api = { Graphe, Calage, Examinateur, Simulateur, CIRCUITS, CENTRE_EXAMEN };
+const api = { Graphe, Calage, Examinateur, Simulateur, CIRCUITS, CENTRE_EXAMEN, TRAJETS, TUBIZE };
 if (typeof module !== 'undefined') module.exports = api; else racine.Moteur = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -1,6 +1,6 @@
 'use strict';
 {
-const $ = id => document.getElementById(id), { Graphe, Examinateur, Simulateur, CIRCUITS, CENTRE_EXAMEN } = Moteur;
+const $ = id => document.getElementById(id), { Graphe, Examinateur, Simulateur, CIRCUITS, CENTRE_EXAMEN, TRAJETS, TUBIZE } = Moteur;
 const G = new Graphe(RESEAU);
 const lire = (k, d) => { try { return JSON.parse(localStorage.getItem('permis.' + k)) ?? d; } catch { return d; } };
 const ecrire = (k, v) => { try { localStorage.setItem('permis.' + k, JSON.stringify(v)); } catch {} };
@@ -11,17 +11,18 @@ const PARCOURS = [
   ...CIRCUITS.map((c, i) => ({ v: String(i + 1), t: String(i + 1), nom: 'Circuit ' + (i + 1), s: c.map(e => joli(e.join(' / '))).join(', puis ') + '.' })),
   { v: 'hasard', t: 'Au hasard', nom: 'Circuit au hasard', s: "Un des 8 circuits, tiré au sort comme à l'examen." },
   { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
+  { v: 'tubize', t: 'De Tubize à Braine-le-Comte', nom: 'De Tubize à Braine-le-Comte', s: "Départ de Tubize, arrivée au centre d'examen. Ailleurs dans la zone, l'app te guide d'abord vers Tubize." },
 ];
-const reg = { parcours: 'hasard', parCentre: false, rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, montrerLimite: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
-$('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
+const reg = { parcours: 'hasard', parCentre: false, trajet: 'hasard', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, montrerLimite: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
+$('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 20 ? ' class="mot long"' : p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
-for (const k of ['rayon', 'duree', 'pieges']) $(k).value = reg[k];
+for (const k of ['trajet', 'rayon', 'duree', 'pieges']) $(k).value = reg[k];
 for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
 const majReglages = () => {
   reg.parcours = document.querySelector('[name=parcours]:checked').value;
-  for (const k of ['rayon', 'duree', 'pieges']) reg[k] = $(k).value;
+  for (const k of ['trajet', 'rayon', 'duree', 'pieges']) reg[k] = $(k).value;
   for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
-  $('libre').hidden = reg.parcours !== 'libre'; $('blocCentre').hidden = reg.parcours === 'libre'; $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
+  $('libre').hidden = reg.parcours !== 'libre'; $('tubize').hidden = reg.parcours !== 'tubize'; $('blocCentre').hidden = ['libre', 'tubize'].includes(reg.parcours); $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
 };
 $('accueil').addEventListener('change', majReglages); majReglages();
 const montrer = id => { for (const m of ['accueil', 'rues', 'calibrage', 'conduite', 'bilan']) $(m).hidden = m !== id; scrollTo(0, 0); };
@@ -172,10 +173,10 @@ let S = null;
 async function demarrer(simu, flux) {
   erreur(''); majReglages(); bouche.debloquer();
   if (!simu && !navigator.geolocation) return flux?.getTracks().forEach(t => t.stop()), montrer('accueil'), erreur("Ce navigateur ne donne pas accès au GPS. Ouvre l'application dans Safari.");
-  const libre = reg.parcours === 'libre', c = libre ? 0 : reg.parcours === 'hasard' ? 1 + Math.floor(Math.random() * 8) : +reg.parcours;
-  S = { simu, c, hasard: reg.parcours === 'hasard', faits: [], t0: null, derniereVit: 0, exces: null, couleurs: [], limCam: null, votes: [], positions: 0, feuxVus: 0 };
+  const cles = Object.keys(TRAJETS), tz = reg.parcours !== 'tubize' ? '' : TRAJETS[reg.trajet] ? reg.trajet : cles[Math.floor(Math.random() * cles.length)], libre = reg.parcours === 'libre', c = libre || tz ? 0 : reg.parcours === 'hasard' ? 1 + Math.floor(Math.random() * 8) : +reg.parcours;
+  S = { simu, c, tz, nom: tz ? 'De Tubize à Braine-le-Comte' : c ? 'Circuit ' + c : 'Balade libre', hasard: reg.parcours === 'hasard', faits: [], t0: null, derniereVit: 0, exces: null, couleurs: [], limCam: null, votes: [], positions: 0, feuxVus: 0 };
   S.obs = new Examen.Observateur(G, f => { if (S) S.faits.push(f); }, { appris: lire('stops', []).filter(q => q.n >= 2).map(q => [q.x, q.y]), apprendre: retenirStop });
-  S.ex = new Examinateur(G, { circuit: c, centre: reg.parCentre, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
+  S.ex = new Examinateur(G, { circuit: c, trajet: tz, centre: reg.parCentre, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
   if (!simu && reg.micro && voixPrete) { const moi = S; S.micro = new Micro.Ecoute({ quand: () => { if (S === moi) refuser(); }, parle: () => bouche.parle, etat: e => { if (S === moi) etatMicro(e); } }); S.micro.ouvrir(); }
   else etatMicro('');
   if (cle()) S.tomtom = new LimitesTomTom(G, cle(), { compteur, connues: limitesTT, etat: x => { if (S) S.etatTT = x; } });
@@ -188,7 +189,7 @@ async function demarrer(simu, flux) {
   parler("Je vous donnerai les directions. Sans indication, continuez tout droit.", true);
   veille();
   if (simu) {
-    const [x, y] = c ? CENTRE_EXAMEN : RESEAU.centre; S.sim = new Simulateur(G, { x, y });
+    const [x, y] = tz ? [TUBIZE.x, TUBIZE.y] : c ? CENTRE_EXAMEN : RESEAU.centre; S.sim = new Simulateur(G, { x, y });
     S.minuterie = setInterval(() => { if (!S || S.ex.fini || bouche.parle && S.attendVoix > Date.now()) return; recevoir(S.sim.avancer(1)); }, 300);
   } else {
     S.garde = navigator.geolocation.watchPosition(p => recevoir({ lat: p.coords.latitude, lon: p.coords.longitude, precision: p.coords.accuracy, vitesse: p.coords.speed, cap: p.coords.heading, t: p.timestamp || Date.now() }),
@@ -211,7 +212,7 @@ function recevoir(p) {
   if (cur && S.tomtom && S.ex.nbc >= 2) S.tomtom.suivre(cur.d);
   const v = cur ? cur.vitesse : Math.max(0, p.vitesse || 0); S.v = v; vitesse(v, p); majBande(v);
   const m = Math.floor((p.t - S.t0) / 60000); $('chrono').textContent = m + ' min';
-  $('etapes').textContent = S.ex.retour ? (S.c ? "Retour au centre d'examen" : 'Retour au départ') : S.ex.approche ? "Vers le centre d'examen" : S.c ? `Point ${S.ex.etape + 1} sur 3` : 'Balade libre';
+  $('etapes').textContent = S.tz ? S.ex.approche ? 'Vers Tubize' : 'Vers Braine-le-Comte' : S.ex.retour ? (S.c ? "Retour au centre d'examen" : 'Retour au départ') : S.ex.approche ? "Vers le centre d'examen" : S.c ? `Point ${S.ex.etape + 1} sur 3` : 'Balade libre';
   if (S.simu) $('info').textContent = S.ex.rue || '';
 }
 function evenement(ev) {
@@ -225,7 +226,7 @@ function evenement(ev) {
   else if (ev.genre === 'impasse') { dernier = ev.texte; afficher(null, ev.texte, ''); parler(ev.texte); }
   else if (ev.genre === 'danger') { el.classList.add('danger'); afficher(FL.X, ev.texte, ''); parler(ev.texte, true); setTimeout(() => el.classList.remove('danger'), 9000); }
   else if (ev.genre === 'resolu') { attendreRefus(false); if (ev.resultat !== 'tombe') { dernier = ''; afficher(null, 'Continuez', ''); } }
-  else if (ev.genre === 'hors') { afficher(null, 'Route inconnue', "L'application couvre Braine-le-Comte et ses environs, à 9 km à la ronde."); parler('Vous êtes en dehors de la zone.'); }
+  else if (ev.genre === 'hors') { afficher(null, 'Route inconnue', "L'application couvre Braine-le-Comte, Tubize et leurs environs."); parler('Vous êtes en dehors de la zone.'); }
   else if (ev.genre === 'dedans') afficher(null, 'Continuez', '');
   else if (ev.genre === 'feu') franchirFeu(ev);
   else if (ev.genre === 'fin') { parler(ev.texte); setTimeout(finir, 50); }
@@ -456,9 +457,9 @@ function finir() {
   if (O.ronds.vus) C.push(['Ronds-points', O.ronds.vus]);
   if (S.camera) C.push(['Feux lus au passage', S.feuxVus], ['Sens interdits lus', O.sensLus]);
   const ev = [...new Set(P.filter(p => p.genre === 'evite').map(p => p.rue).filter(Boolean))], pas = Math.max(1, Math.ceil(S.ex.trace.length / 500));
-  const titre = `${S.c ? 'Circuit ' + S.c : 'Balade libre'}, ${km} km`;
+  const titre = `${S.nom}, ${km} km`;
   const R = { id: Date.now(), titre, date: new Date().toLocaleDateString('fr-BE', { day: 'numeric', month: 'long' }), min, essai: !!S.simu,
-    resume: `${S.c ? 'Circuit ' + S.c : 'Balade libre'}${S.simu ? ' (essai)' : ''}, ${km} km en ${min} min.` + (S.c && S.ex.etape < 3 ? ` ${nombre(S.ex.etape, 'point')} de passage sur 3.` : ''),
+    resume: `${S.nom}${S.simu ? ' (essai)' : ''}, ${km} km en ${min} min.` + (S.c && S.ex.etape < 3 ? ` ${nombre(S.ex.etape, 'point')} de passage sur 3.` : ''),
     chiffres: C, faits: F, freins, frein: B || null, conseils: E.conseils, cotes: E.cotes, proposees: { ...E.cotes }, raisons: E.raisons,
     trace: S.ex.trace.filter((_, i, a) => i % pas === 0 || i === a.length - 1), evites: P.filter(p => p.genre === 'evite').map(p => [p.x, p.y]),
     note: (ev.length ? `Pièges évités : ${ev.join(', ')}. ` : '') + (B?.total ? `Freinages mesurés ${S.frein.capteur ? 'avec le GPS et le détecteur de mouvement' : 'avec le GPS seul'}. Un freinage d'urgence peut être justifié. ` : '') + 'Vitesse mesurée par le GPS. Les limites viennent de la carte' + (S.tomtom ? ', de TomTom' : '') + ' ou de la caméra et peuvent être fausses.' + (S.etatTT === 'cle' ? ' TomTom a refusé ta clé pendant ce trajet.' : S.etatTT === 'quota' ? ' Le quota gratuit TomTom du mois est atteint.' : '') };
