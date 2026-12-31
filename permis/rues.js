@@ -36,5 +36,17 @@ function fiche(g, nom, G, limite, pres) {
   if (E.some(e => e.rond)) N.push({ t: 'Rond-point', g: 'signal' });
   return { nom, lieu, dist: Math.hypot(c[0] - cx, c[1] - cy), G, vitesses: [...V.keys()].sort((a, b) => a - b), inconnu: inconnu / tot, tomtom, regles: N };
 }
-if (typeof module !== 'undefined') module.exports = { relever }; else racine.Rues = { relever };
+// Retrouve une rue dans une adresse écrite librement, sans rien envoyer sur internet : le milieu de chaque rue trouvée
+const simple = s => ' ' + s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+function chercher(g, adresse) {
+  const A = simple(adresse), noms = new Set(g.t.filter(e => e.nom && e.genre !== 2).map(e => e.nom).filter(n => simple(n).trim().length > 3 && A.includes(simple(n)))); if (!noms.size) return [];
+  const max = Math.max(...[...noms].map(n => simple(n).length)), L = []; // « Rue de Mons » ne doit pas cacher « Rue de Mons à Tubize »
+  for (const nom of noms) { if (simple(nom).length < max) continue;
+    const T = g.t.filter(e => e.nom === nom && e.genre !== 2), vus = new Set();
+    for (const t of T) { if (vus.has(t)) continue; const G = [t], pile = [t]; vus.add(t); while (pile.length) { const a = pile.pop(); for (const b of T) if (!vus.has(b) && Math.hypot(a.p[0][0] - b.p[0][0], a.p[0][1] - b.p[0][1]) < 800) { vus.add(b); G.push(b); pile.push(b); } }
+      const P = G.flatMap(e => e.p), mx = P.reduce((a, p) => a + p[0], 0) / P.length, my = P.reduce((a, p) => a + p[1], 0) / P.length, [x, y] = P.reduce((a, p) => Math.hypot(p[0] - mx, p[1] - my) < Math.hypot(a[0] - mx, a[1] - my) ? p : a);
+      const V = g.R.lieux.map(l => [Math.hypot(l[1] - x, l[2] - y), l[0]]).sort((a, b) => a[0] - b[0]); const c = V.slice(0, 4).find(v => v[0] < 5000 && A.includes(simple(v[1]))); L.push({ nom, lieu: (c || V[0])[1], x: Math.round(x), y: Math.round(y), cite: !!c }); } }
+  const C = L.filter(l => l.cite); return C.length ? C : L;
+}
+if (typeof module !== 'undefined') module.exports = { relever, chercher }; else racine.Rues = { relever, chercher };
 })(typeof self !== 'undefined' ? self : this);

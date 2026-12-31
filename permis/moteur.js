@@ -190,23 +190,24 @@ function etapesDepuisTubize(cle, alea) {
 }
 const ORD = ['', 'première', 'deuxième', 'troisième', 'quatrième', 'cinquième', 'sixième', 'septième', 'huitième'];
 
-/* L'examinateur. options : { circuit: 1..8 | 0, centre: passer d'abord par le centre d'examen, trajet: clé de TRAJETS (de Tubize au centre d'examen), rayon, duree (min), pieges: 0..1, hasard } */
+/* L'examinateur. options : { circuit: 1..8 | 0, centre: passer d'abord par le centre d'examen, trajet: clé de TRAJETS (de Tubize au centre d'examen), domicile: { x, y } pour partir de là plutôt que de Tubize, rayon, duree (min), pieges: 0..1, hasard } */
 class Examinateur {
   constructor(g, options, emettre) {
     this.g = g; this.o = { circuit: 0, rayon: 2500, duree: 30, pieges: .5, hasard: Math.random, ...options }; this.emettre = emettre;
     this.calage = new Calage(g); this.passages = new Map(); this.refuses = new Map(); this.ordre = null; this.attente = null; this.fini = false;
     this.stats = { ordres: 0, pieges: 0, evites: 0, tombes: 0, manques: 0, justifies: 0, distance: 0 }; this.trace = []; this.points = [];
     this.etapes = this.o.circuit ? CIRCUITS[this.o.circuit - 1].map(e => e.slice()) : this.o.trajet ? etapesDepuisTubize(this.o.trajet, this.o.hasard) : null; this.etape = 0;
+    this.base = this.o.domicile ? { ...this.o.domicile, r: 150, loin: 400 } : { ...TUBIZE, loin: 1800 };
     this.retour = !!this.etapes && !this.etapes.length; this.approche = false; this.cur = null; this.nb = 0; this.dernierDit = -1e9; this.hors = 0; this.contre = 0; this.feuVu = null;
   }
   alea() { return this.o.hasard(); }
   choisirCible() {
     const g = this.g; let C;
     if (this.retour || this.approche) {
-      const [x, y] = this.approche && this.o.trajet ? [TUBIZE.x, TUBIZE.y] : this.o.circuit || this.o.trajet ? CENTRE_EXAMEN : this.depart;
-      C = g.proches(x, y, 150).filter(c => g.t[c.i].genre === 0 && (g.t[c.i].coeur[0] || g.t[c.i].coeur[1])).sort((a, b) => a.q - b.q).slice(0, 1).flatMap(c => [2 * c.i, 2 * c.i + 1]);
+      const [x, y] = this.approche && this.o.trajet ? [this.base.x, this.base.y] : this.o.circuit || this.o.trajet ? CENTRE_EXAMEN : this.depart;
+      C = g.proches(x, y, this.o.domicile && this.approche ? 500 : 150).filter(c => g.t[c.i].genre === 0 && (g.t[c.i].coeur[0] || g.t[c.i].coeur[1])).sort((a, b) => a.q - b.q).slice(0, 1).flatMap(c => [2 * c.i, 2 * c.i + 1]);
       if (!C.length) C = g.rue('Grand Place');
-      this.arrivee = [x, y];
+      this.arrivee = [x, y]; if (this.approche && this.o.domicile && C.length) this.base.r = Math.max(150, g.projeter(C[0] >> 1, x, y)[0] + 60); // maison dans une impasse : la rue voisine suffit
     } else if (this.etapes) C = this.etapes[this.etape].flatMap(n => n.r ? g.proches(n.x, n.y, n.r / 2).filter(c => g.t[c.i].genre === 0).flatMap(c => [2 * c.i, 2 * c.i + 1].filter(d => g.coeur(d))) : g.rue(n));
     else {
       const [cx, cy] = g.R.centre, L = [];
@@ -283,7 +284,14 @@ class Examinateur {
     if (choix.piege) this.passages.set('p' + (choix.vers >> 1), t);
     this.sansPiege = false; this.stats.ordres++; if (choix.piege) this.stats.pieges++;
     this.ordre = { ...choix, t, rappel: choix.dist < Math.max(50, v * 5), atteint: false };
-    this.dire('ordre', this.phrase(choix), t, choix);
+    if (!choix.piege && choix.type !== 'T') this.ordre.puis = this.ensuite(choix.vers);
+    this.dire('ordre', this.phrase(choix), t, this.ordre);
+  }
+  // Deux virages à moins de 70 m : le second doit être annoncé avec le premier, sinon il est trop tard
+  ensuite(v) {
+    const g = this.g, e = g.e(v); if (e.len > 70 || this.cible.has(v)) return null;
+    const suite = g.suite(v, g.branches(v)), b = this.options(v, 0, 5, true).L.filter(o => o.type !== 'R' && o.type !== 'T' && !o.piege && o.n === 1 && o.dist < 70 && isFinite(this.D[o.vers])).sort((p, q) => this.D[p.vers] - this.D[q.vers])[0];
+    return b && !(suite && this.D[suite.o] < this.D[b.vers] + 300) ? { type: b.type, vers: b.vers } : null;
   }
   // Sur une longue rue, le prochain virage utile peut n'entrer dans le champ qu'après un moment
   nouvelleRue(t) {
@@ -299,7 +307,7 @@ class Examinateur {
     if (o.n === 1) return this.alea() < .5 ? `Prenez la prochaine rue ${c}.` : `À la prochaine, tournez ${c}.`;
     return `Prenez la ${ORD[o.n]} rue ${c}.`;
   }
-  dire(genre, texte, t, o) { this.dernierDit = t; this.emettre({ genre, texte, fleche: o ? o.type : null, n: o ? o.n : 0, t }); }
+  dire(genre, texte, t, o) { this.dernierDit = t; this.emettre({ genre, texte, fleche: o ? o.type : null, n: o ? o.n : 0, puis: o?.puis?.type || null, t }); }
   // pos : { lat, lon, precision, vitesse (m/s), cap, t (ms) }
   position(pos) {
     if (this.fini) return null;
@@ -308,15 +316,15 @@ class Examinateur {
     if (!m) { if (++this.hors === 8) this.emettre({ genre: 'hors', texte: 'Position en dehors des rues connues.', t }); this.cur = null; return null; }
     if (this.hors >= 8) this.emettre({ genre: 'dedans', texte: '', t }); this.hors = 0;
     if (this.debut == null) { this.debut = t; this.depart = [x, y];
-      this.approche = this.o.trajet ? Math.hypot(x - TUBIZE.x, y - TUBIZE.y) > 1800 : !!(this.o.centre && this.o.circuit) && Math.hypot(x - CENTRE_EXAMEN[0], y - CENTRE_EXAMEN[1]) > 150; this.choisirCible();
-      if (this.approche) this.emettre({ genre: 'approche', texte: this.o.trajet ? "Je vous guide d'abord vers Tubize." : "Je vous guide d'abord vers le centre d'examen.", t }); }
+      this.approche = this.o.trajet ? Math.hypot(x - this.base.x, y - this.base.y) > this.base.loin : !!(this.o.centre && this.o.circuit) && Math.hypot(x - CENTRE_EXAMEN[0], y - CENTRE_EXAMEN[1]) > 150; this.choisirCible();
+      if (this.approche) this.emettre({ genre: 'approche', texte: this.o.domicile ? "Je vous guide d'abord vers votre domicile." : this.o.trajet ? "Je vous guide d'abord vers Tubize." : "Je vous guide d'abord vers le centre d'examen.", t }); }
     const meme = this.cand === m.d; this.cand = m.d; this.nbc = meme ? this.nbc + 1 : 1;
     // changement de rue confirmé par deux positions
     if (!this.cur || m.d === this.cur.d || this.nbc >= 2) {
       const change = !this.cur || this.cur.d !== m.d; this.cur = m;
       if (change) { this.passages.set(m.d >> 1, (this.passages.get(m.d >> 1) || 0) + 1); this.depuis = t; this.surNouvelle(t); }
     }
-    if (this.approche && Math.hypot(x - this.arrivee[0], y - this.arrivee[1]) < (this.o.trajet ? TUBIZE.r : 90)) { this.approche = false; this.choisirCible(); this.emettre({ genre: 'centre', texte: this.o.trajet ? 'Vous êtes à Tubize. Le trajet commence.' : "Vous êtes au centre d'examen. Le circuit commence.", t }); }
+    if (this.approche && Math.hypot(x - this.arrivee[0], y - this.arrivee[1]) < (this.o.trajet ? this.base.r : 90)) { this.approche = false; this.choisirCible(); this.emettre({ genre: 'centre', texte: this.o.domicile ? 'Vous êtes à votre domicile. Le trajet commence.' : this.o.trajet ? 'Vous êtes à Tubize. Le trajet commence.' : "Vous êtes au centre d'examen. Le circuit commence.", t }); }
     this.verifierEtape(x, y, t); this.sensInterdit(m, t); this.feux(x, y, m, t);
     if (this.fini) return this.cur;
     this.suivreOrdre(t);
@@ -352,6 +360,11 @@ class Examinateur {
         if (o.type !== 'T') this.dire('rappel', o.type === 'R' ? `${ORD[o.n][0].toUpperCase() + ORD[o.n].slice(1)} sortie.` : `Ici, ${o.type === 'D' ? 'à droite' : 'à gauche'}.`, t, o);
       }
       return;
+    }
+    if (o.puis) { // enchaînement : clos après le second virage
+      if (d === o.vers) return;
+      if (d === o.puis.vers || g.fin(o.puis.vers) === g.debut(d) && g.e(o.puis.vers).len < 80) return clore('ok');
+      if (g.debut(d) === g.fin(o.vers)) { this.stats.manques++; return clore('autre'); }
     }
     const loin = this.cur.s > 14 || g.e(d).len < 20;
     if (d === o.vers || !o.piege && g.e(o.vers).len < 80 && g.fin(o.vers) === g.debut(d) && d !== (o.vers ^ 1)) {
@@ -418,7 +431,7 @@ class Simulateur {
     const c = g.proches(x, y, 400).filter(c => g.t[c.i].coeur[0] || g.t[c.i].coeur[1]).sort((a, b) => a.q - b.q)[0], e = g.t[c.i];
     this.d = 2 * c.i + (e.coeur[0] ? 0 : 1); this.s = this.d & 1 ? e.len - c.s : c.s; this.bx = this.by = 0;
   }
-  recevoir(ev) { if (ev.genre === 'ordre') this.attendu = { type: ev.fleche, n: ev.n }; if (ev.genre === 'resolu') this.attendu = null; if (ev.genre === 'demi') this.demi = true; }
+  recevoir(ev) { if (ev.genre === 'ordre') this.attendu = { type: ev.fleche, n: ev.n, puis: ev.puis }; if (ev.genre === 'resolu') this.attendu = null; if (ev.genre === 'demi') this.demi = true; }
   avancer(dt) {
     const g = this.g, e = g.e(this.d), cible = (e.vmax || (e.classe === 'unclassified' ? 60 : 45)) / 3.6 * .85, reste = e.len - this.s;
     const vc = e.rond ? 6 : reste < 25 && this.attendu && this.attendu.type !== 'T' && this.attendu.n === 1 ? 5.5 : cible;
@@ -434,14 +447,14 @@ class Simulateur {
     const g = this.g, a = this.attendu, B = g.branches(d), leg = B.filter(b => !b.piege);
     if (g.e(d).rond) {
       const O = g.sortants[g.fin(d)].filter(o => o !== (d ^ 1) && g.legal(o)), r = O.find(o => g.e(o).rond), S = O.filter(o => !g.e(o).rond && g.e(o).genre !== 1);
-      for (const s of S) if (--this.compte <= 0) return s; return r ?? S[0] ?? O[0] ?? (d ^ 1);
+      for (const s of S) if (--this.compte <= 0) { if (this.attendu?.type === 'R') this.attendu = this.attendu.puis ? { type: this.attendu.puis, n: 1 } : null; return s; } return r ?? S[0] ?? O[0] ?? (d ^ 1);
     }
     const rond = leg.find(b => g.e(b.o).rond); if (rond) { this.compte = a && a.type === 'R' ? a.n : 1; return rond.o; }
     if (!leg.length) { const O = g.sortants[g.fin(d)].filter(o => o !== (d ^ 1) && g.legal(o)); return O[0] ?? (d ^ 1); }
     const suite = g.suite(d, B);
     if (a && (a.type === 'D' || a.type === 'G') && B.length > 1) {
       const X = B.filter(b => b.o !== suite?.o && (a.type === 'D' ? b.ang > 0 && (!suite || b.ang > suite.ang + 25) : b.ang <= 0 && (!suite || b.ang < suite.ang - 25))).sort((p, q) => Math.abs(p.ang) - Math.abs(q.ang));
-      for (const b of X) if (--a.n <= 0) { this.attendu = null; if (!b.piege || this.h() < this.fautes) return b.o; this.refus = (this.refus || 0) + 1; break; }
+      for (const b of X) if (--a.n <= 0) { this.attendu = a.puis ? { type: a.puis, n: 1 } : null; if (!b.piege || this.h() < this.fautes) return b.o; this.refus = (this.refus || 0) + 1; break; }
     }
     if (suite) return suite.o; const c = leg.filter(b => g.coeur(b.o)); return (c.length ? c : leg)[Math.floor(this.h() * (c.length || leg.length))].o;
   }

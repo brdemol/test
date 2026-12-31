@@ -13,16 +13,16 @@ const PARCOURS = [
   { v: 'libre', t: 'Balade libre', nom: 'Balade libre', s: 'Des rues au hasard, pendant la durée choisie.' },
   { v: 'tubize', t: 'De Tubize à Braine-le-Comte', nom: 'De Tubize à Braine-le-Comte', s: "Départ de Tubize, arrivée au centre d'examen. Les 6 villages : Hennuyères, Virginal, Ronquières, Arquennes, Feluy et Henripont. Si tu démarres ailleurs, l'app te guide d'abord vers Tubize." },
 ];
-const reg = { parcours: 'hasard', parCentre: false, itineraire: 'villages', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, montrerLimite: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
+const reg = { parcours: 'hasard', parCentre: false, itineraire: 'villages', depart: 'tubize', rayon: '5000', duree: '30', pieges: '0.5', alerteVitesse: true, montrerLimite: true, micro: false, camera: false, voix: 'claire', theme: 'auto', couleur: 'orange', tomtomAuto: true, objectif: 'auto', definition: 'auto', ...lire('reglages', {}) };
 $('parcours').innerHTML = PARCOURS.map(p => `<label${p.t.length > 20 ? ' class="mot long"' : p.t.length > 1 ? ' class="mot"' : ''}><input type="radio" name="parcours" id="p-${p.v}" value="${p.v}" aria-label="${p.nom}"><span>${p.t}</span></label>`).join('');
 ($('p-' + reg.parcours) || $('p-hasard')).checked = true;
-for (const k of ['itineraire', 'rayon', 'duree', 'pieges']) $(k).value = reg[k];
+for (const k of ['itineraire', 'depart', 'rayon', 'duree', 'pieges']) $(k).value = reg[k];
 for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'micro', 'camera', 'tomtomAuto']) $(k).checked = reg[k];
 const majReglages = () => {
   reg.parcours = document.querySelector('[name=parcours]:checked').value;
-  for (const k of ['itineraire', 'rayon', 'duree', 'pieges']) reg[k] = $(k).value;
+  for (const k of ['itineraire', 'depart', 'rayon', 'duree', 'pieges']) reg[k] = $(k).value;
   for (const k of ['parCentre', 'alerteVitesse', 'montrerLimite', 'micro', 'camera', 'tomtomAuto']) reg[k] = $(k).checked;
-  $('libre').hidden = reg.parcours !== 'libre'; $('tubize').hidden = reg.parcours !== 'tubize'; $('blocCentre').hidden = ['libre', 'tubize'].includes(reg.parcours); $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
+  $('libre').hidden = reg.parcours !== 'libre'; $('tubize').hidden = reg.parcours !== 'tubize'; $('blocDomicile').hidden = reg.depart !== 'domicile'; $('blocCentre').hidden = ['libre', 'tubize'].includes(reg.parcours); $('detail').textContent = PARCOURS.find(p => p.v === reg.parcours).s; ecrire('reglages', reg);
 };
 $('accueil').addEventListener('change', majReglages); majReglages();
 const montrer = id => { for (const m of ['accueil', 'rues', 'calibrage', 'conduite', 'bilan']) $(m).hidden = m !== id; scrollTo(0, 0); };
@@ -85,6 +85,26 @@ const limitesTT = new Map(); // limites TomTom, gardées seulement tant que l'ap
 const FILTRES = [['tout', 'Toutes', () => true], ['sens', 'Sens unique', f => f.regles.some(r => r.g === 'sens')], ['lent', '30 ou moins', f => f.vitesses[0] <= 30], ['vite', '70 et plus', f => f.vitesses.at(-1) >= 70],
   ['virage', 'Virage interdit', f => f.regles.some(r => r.g === 'virage')], ['acces', 'Accès limité', f => f.regles.some(r => r.g === 'acces')], ['gabarit', 'Poids ou gabarit', f => f.regles.some(r => r.g === 'gabarit')], ['signal', 'Stop, cédez ou feux', f => f.regles.some(r => r.g === 'signal' && r.t !== 'Rond-point')], ['inconnu', 'Limite inconnue', f => f.inconnu > .02]];
 let RU = { fiches: [], filtre: 'tout', max: 60, balaye: null };
+/* ---------- Domicile : gardé seulement sur le téléphone ---------- */
+const domicile = () => { const d = lire('domicile', null); return d && isFinite(d.x) && isFinite(d.y) ? d : null; };
+function majDomicile(t = '') {
+  const d = domicile(); $('saisieDomicile').hidden = !!d; $('oublier').hidden = !d; $('trouvees').replaceChildren(); $('etatDomicile').textContent = t || (d ? `Départ enregistré : ${d.nom}` : 'Écris ton adresse une fois, ou enregistre ta position quand tu es chez toi.');
+}
+const retenirDomicile = d => { ecrire('domicile', d); $('adresse').value = ''; majDomicile(); };
+$('trouver').onclick = () => {
+  const t = $('adresse').value.trim(), L = t ? Rues.chercher(G, t) : []; $('trouvees').replaceChildren(); if (!t) return majDomicile('Écris d\'abord le nom de ta rue.');
+  const fixer = l => retenirDomicile({ nom: `${l.nom}, ${l.lieu}`, x: l.x, y: l.y }); if (L.length === 1) return fixer(L[0]);
+  if (!L.length) return majDomicile("Rue introuvable sur la carte. Vérifie l'orthographe, ou touche « Je suis chez moi » quand tu y es.");
+  majDomicile('Plusieurs rues portent ce nom. Laquelle\u00a0?'); $('trouvees').replaceChildren(...L.slice(0, 6).map(l => { const b = el('button', l.lieu); b.type = 'button'; b.onclick = () => fixer(l); return b; }));
+};
+$('adresse').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('trouver').click(); } };
+$('ici').onclick = () => {
+  if (!navigator.geolocation) return majDomicile("Ce navigateur ne donne pas accès au GPS."); majDomicile('Recherche de ta position…'); $('ici').disabled = true;
+  navigator.geolocation.getCurrentPosition(p => { $('ici').disabled = false; const [x, y] = G.xy(p.coords.latitude, p.coords.longitude); if (p.coords.accuracy > 150) return majDomicile('Position trop imprécise, réessaie près d\'une fenêtre.'); if (!G.proches(x, y, 400).length) return majDomicile("Tu es en dehors de la carte de l'application."); retenirDomicile({ nom: 'ta position enregistrée', x: Math.round(x), y: Math.round(y) }); },
+    () => { $('ici').disabled = false; majDomicile("Position indisponible. Autorise la localisation, ou écris ton adresse."); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+};
+majDomicile();
+$('oublier').onclick = () => { try { localStorage.removeItem('permis.domicile'); } catch {} majDomicile(); $('adresse').focus(); };
 const plat = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const nombre = (n, m) => `${n} ${m}${n > 1 ? 's' : ''}`;
 function releverRues() { RU.fiches = Rues.relever(G, +$('zoneRues').value, d => limitesTT.get(d) || 0); RU.max = 60; listerRues(); }
@@ -174,9 +194,10 @@ async function demarrer(simu, flux) {
   erreur(''); majReglages(); bouche.debloquer();
   if (!simu && !navigator.geolocation) return flux?.getTracks().forEach(t => t.stop()), montrer('accueil'), erreur("Ce navigateur ne donne pas accès au GPS. Ouvre l'application dans Safari.");
   const tz = reg.parcours !== 'tubize' ? '' : TRAJETS[reg.itineraire] ? reg.itineraire : 'villages', libre = reg.parcours === 'libre', c = libre || tz ? 0 : reg.parcours === 'hasard' ? 1 + Math.floor(Math.random() * 8) : +reg.parcours;
-  S = { simu, c, tz, nom: tz ? 'De Tubize à Braine-le-Comte' : c ? 'Circuit ' + c : 'Balade libre', hasard: reg.parcours === 'hasard', faits: [], t0: null, derniereVit: 0, exces: null, couleurs: [], limCam: null, votes: [], positions: 0, feuxVus: 0 };
+  const dom = tz && reg.depart === 'domicile' ? domicile() : null; if (tz && reg.depart === 'domicile' && !dom) { flux?.getTracks().forEach(t => t.stop()); montrer('accueil'); majDomicile('Enregistre d\'abord ton adresse.'); $('adresse').focus(); return; }
+  S = { simu, c, tz, dom, chezMoi: domicile(), nom: dom ? 'De mon domicile à Braine-le-Comte' : tz ? 'De Tubize à Braine-le-Comte' : c ? 'Circuit ' + c : 'Balade libre', hasard: reg.parcours === 'hasard', faits: [], t0: null, derniereVit: 0, exces: null, couleurs: [], limCam: null, votes: [], positions: 0, feuxVus: 0 };
   S.obs = new Examen.Observateur(G, f => { if (S) S.faits.push(f); }, { appris: lire('stops', []).filter(q => q.n >= 2).map(q => [q.x, q.y]), apprendre: retenirStop });
-  S.ex = new Examinateur(G, { circuit: c, trajet: tz, centre: reg.parCentre, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
+  S.ex = new Examinateur(G, { circuit: c, trajet: tz, domicile: dom && { x: dom.x, y: dom.y }, centre: reg.parCentre, rayon: +reg.rayon, duree: +reg.duree, pieges: +reg.pieges }, evenement);
   if (!simu && reg.micro && voixPrete) { const moi = S; S.micro = new Micro.Ecoute({ quand: () => { if (S === moi) refuser(); }, parle: () => bouche.parle, etat: e => { if (S === moi) etatMicro(e); } }); S.micro.ouvrir(); }
   else etatMicro('');
   if (cle()) S.tomtom = new LimitesTomTom(G, cle(), { compteur, connues: limitesTT, etat: x => { if (S) S.etatTT = x; } });
@@ -189,7 +210,7 @@ async function demarrer(simu, flux) {
   parler("Je vous donnerai les directions. Sans indication, continuez tout droit.", true);
   veille();
   if (simu) {
-    const [x, y] = tz ? [TUBIZE.x, TUBIZE.y] : c ? CENTRE_EXAMEN : RESEAU.centre; S.sim = new Simulateur(G, { x, y });
+    const [x, y] = dom ? [dom.x, dom.y] : tz ? [TUBIZE.x, TUBIZE.y] : c ? CENTRE_EXAMEN : RESEAU.centre; S.sim = new Simulateur(G, { x, y });
     S.minuterie = setInterval(() => { if (!S || S.ex.fini || bouche.parle && S.attendVoix > Date.now()) return; recevoir(S.sim.avancer(1)); }, 300);
   } else {
     S.garde = navigator.geolocation.watchPosition(p => recevoir({ lat: p.coords.latitude, lon: p.coords.longitude, precision: p.coords.accuracy, vitesse: p.coords.speed, cap: p.coords.heading, t: p.timestamp || Date.now() }),
@@ -209,17 +230,18 @@ function recevoir(p) {
   const cur = S.ex.position(p); if (!S || S.ex.fini) return;
   if (cur) S.obs.position(cur, p, S.ex);
   if (S.frein) { S.temps = p.t - performance.now(); S.frein.vitesse(cur ? cur.vitesse : Math.max(0, p.vitesse || 0), p.t, p.precision, { rue: S.ex.rue, xy: S.ex.trace.at(-1), ctx: S.obs.devant(S.ex), courbe: S.obs.lateral >= 2 }); }
-  if (cur && S.tomtom && S.ex.nbc >= 2) S.tomtom.suivre(cur.d);
+  if (cur && S.tomtom && S.ex.nbc >= 2 && !(S.chezMoi && Math.hypot(S.ex.trace.at(-1)[0] - S.chezMoi.x, S.ex.trace.at(-1)[1] - S.chezMoi.y) < 400)) S.tomtom.suivre(cur.d); // rien n'est demandé à TomTom près du domicile
   const v = cur ? cur.vitesse : Math.max(0, p.vitesse || 0); S.v = v; vitesse(v, p); majBande(v);
   const m = Math.floor((p.t - S.t0) / 60000); $('chrono').textContent = m + ' min';
-  $('etapes').textContent = S.tz ? S.ex.approche ? 'Vers Tubize' : 'Vers Braine-le-Comte' : S.ex.retour ? (S.c ? "Retour au centre d'examen" : 'Retour au départ') : S.ex.approche ? "Vers le centre d'examen" : S.c ? `Point ${S.ex.etape + 1} sur 3` : 'Balade libre';
+  $('etapes').textContent = S.tz ? S.ex.approche ? S.dom ? 'Vers ton domicile' : 'Vers Tubize' : 'Vers Braine-le-Comte' : S.ex.retour ? (S.c ? "Retour au centre d'examen" : 'Retour au départ') : S.ex.approche ? "Vers le centre d'examen" : S.c ? `Point ${S.ex.etape + 1} sur 3` : 'Balade libre';
   if (S.simu) $('info').textContent = S.ex.rue || '';
 }
+let enchaine = ['', '']; // [ordre, second virage annoncé avec lui]
 function evenement(ev) {
-  const el = $('conduite');
+  const el = $('conduite'), puis = ev.puis ? `Puis tout de suite ${ev.puis === 'D' ? 'à droite' : 'à gauche'}.` : '';
   if (ev.genre === 'ordre' || ev.genre === 'rappel') {
-    if (ev.genre === 'ordre') { dernier = ev.texte; el.classList.remove('danger'); afficher(ev.fleche === 'R' ? rond(ev.n) : FL[ev.fleche], ev.texte, ''); }
-    parler(ev.texte); S.attendVoix = Date.now() + 6000; if (ev.genre === 'ordre') attendreRefus(true); // après chaque ordre, quel qu'il soit : ni le bouton ni le micro ne doivent trahir les pièges
+    if (ev.genre === 'ordre') { dernier = ev.texte; el.classList.remove('danger'); afficher(ev.fleche === 'R' ? rond(ev.n) : FL[ev.fleche], ev.texte + (puis && ' ' + puis), ''); enchaine = [ev.texte, puis]; el.classList.toggle('deux', !!puis); }
+    parler(ev.texte); if (puis) parler(puis); S.attendVoix = Date.now() + 6000; if (ev.genre === 'ordre') attendreRefus(true); // après chaque ordre, quel qu'il soit : ni le bouton ni le micro ne doivent trahir les pièges
   } else if (ev.genre === 'reponse') { dernier = ev.texte; afficher(null, ev.texte, ''); parler(ev.texte, true); }
   else if (ev.genre === 'approche' || ev.genre === 'centre') { if (!S.ex.ordre) { dernier = ev.texte; afficher(null, ev.texte, ''); } parler(ev.texte); }
   else if (ev.genre === 'demi') { dernier = ev.texte; afficher(FL.U, ev.texte, ''); parler(ev.texte); }
@@ -527,8 +549,8 @@ function dessiner(T, L, E) {
   const pt = (p, f, r) => { x.beginPath(); x.arc(X(p), Y(p), r, 0, 7); x.fillStyle = f; x.fill(); x.lineWidth = 2; x.strokeStyle = '#fff'; x.stroke(); };
   E.forEach(p => pt([p.x, p.y], teinte(), 6)); L.forEach(f => f.xy && pt(f.xy, sombre ? '#fff' : '#17171a', 7));
 }
-$('demarrer').onclick = () => $('camera').checked ? calibrer() : demarrer(false); $('essai').onclick = () => demarrer(true);
-$('repeter').onclick = () => parler(dernier || "Continuez tout droit.", true);
+$('demarrer').onclick = () => reg.parcours === 'tubize' && reg.depart === 'domicile' && !domicile() ? demarrer(false) : $('camera').checked ? calibrer() : demarrer(false); $('essai').onclick = () => demarrer(true);
+$('repeter').onclick = () => { parler(dernier || "Continuez tout droit.", true); if (dernier && dernier === enchaine[0] && enchaine[1]) parler(enchaine[1]); };
 $('terminer').onclick = () => { bouche.taire(); finir(); };
 $('retour').onclick = () => { S = null; montrer('accueil'); };
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

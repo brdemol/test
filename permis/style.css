@@ -107,3 +107,5 @@ button.retour{padding:0;color:var(--lien);margin:-10px 0 4px;text-align:left}
 
 h3{font-size:16px;margin:16px 0 8px;font-weight:600}button.creux{background:var(--creux);min-height:52px}#calibrage .choix button{line-height:1.2;font-size:16px}#calibrage .choix small{display:block;font-size:13px;font-weight:600}#definition{grid-template-columns:1fr 1fr!important}button:disabled{opacity:.5}
 #tubize{grid-template-columns:1fr}
+#tubize label+label,#blocDomicile{margin-top:4px}#blocDomicile input{width:100%;display:block;margin-top:4px;background:var(--creux);color:var(--encre);border:0;border-radius:16px;padding:0 14px;min-height:50px;font:inherit;font-size:17px}#blocDomicile .duo{gap:8px;margin:10px 0}#blocDomicile .second{background:var(--creux);min-height:50px;font-size:16px;padding:0 6px}#blocDomicile .choix{margin-bottom:10px}#blocDomicile .choix button{font-size:15px}
+#conduite.deux #phrase{font-size:28px}@media(max-height:700px){#conduite.deux #fleche{height:110px;width:110px}}
